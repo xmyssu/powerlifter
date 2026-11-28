@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-11-27T19:46:24.231Z",
+ "generatedAt": "2026-11-28T17:49:00.051Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 70,
-  "sets": 636,
+  "sessions": 71,
+  "sets": 644,
   "missed": 3,
-  "reps": 3724,
-  "tonnage": 254119,
+  "reps": 3756,
+  "tonnage": 257079,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-11-27"
+  "lastDate": "2026-11-28"
  },
  "lifts": [
   {
@@ -735,6 +735,13 @@
      "deload": false,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-11-28",
+     "value": 173.2,
+     "deload": false,
+     "soft": false,
+     "submax": true
     }
    ]
   }
@@ -799,11 +806,11 @@
   },
   {
    "exercise": "Close-Grip Bench Press",
-   "e1rm": 95.4,
-   "date": "2026-08-26",
+   "e1rm": 98.4,
+   "date": "2026-11-28",
    "load": 75,
    "reps": 6,
-   "rpe": 8
+   "rpe": 7
   },
   {
    "exercise": "Weighted Back Extension",
@@ -831,46 +838,41 @@
   }
  ],
  "lastSession": {
-  "date": "2026-11-27",
-  "label": "C1 W2 · Day 3 · Technique",
+  "date": "2026-11-28",
+  "label": "C1 W2 · Day 4 · Technique",
   "cycle": 1,
   "week": 2,
-  "day": 3,
+  "day": 4,
   "phase": "load",
-  "sets": 10,
-  "reps": 35,
-  "tonnage": 3229,
-  "avgRPE": 6.7,
+  "sets": 8,
+  "reps": 32,
+  "tonnage": 2960,
+  "avgRPE": 6.6,
   "avgTargetRPE": null,
-  "minutes": 248,
+  "minutes": 140,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Low-Bar Back Squat",
-    "detail": "130×2@7, 130×2@7, 130×2@7",
-    "topKg": 130
+    "exercise": "Deadlift",
+    "detail": "145×2@6, 145×2@6, 145×2@6, 145×2@7",
+    "topKg": 145
    },
    {
-    "exercise": "Bench Press",
-    "detail": "83×2@6, 83×2@6, 83×2@6, 83×2@6",
-    "topKg": 83
-   },
-   {
-    "exercise": "Barbell Row",
-    "detail": "85×7@7, 85×7@7.5, 85×7@7",
-    "topKg": 85
+    "exercise": "Close-Grip Bench Press",
+    "detail": "75×6@7, 75×6@7, 75×6@7, 75×6@7",
+    "topKg": 75
    }
   ],
   "prs": [
    {
-    "exercise": "Low-Bar Back Squat",
-    "gain": 7.268,
-    "e1rm": 150.637
+    "exercise": "Deadlift",
+    "gain": 0.611,
+    "e1rm": 173.238
    },
    {
-    "exercise": "Bench Press",
-    "gain": 3.584,
-    "e1rm": 99.164
+    "exercise": "Close-Grip Bench Press",
+    "gain": 3.703,
+    "e1rm": 98.425
    }
   ]
  },
@@ -1854,6 +1856,20 @@
    "avgRPE": 6.7,
    "avgTargetRPE": null,
    "minutes": 248
+  },
+  {
+   "date": "2026-11-28",
+   "label": "C1 W2 · Day 4 · Technique",
+   "cycle": 1,
+   "week": 2,
+   "day": 4,
+   "phase": "load",
+   "sets": 8,
+   "reps": 32,
+   "tonnage": 2960,
+   "avgRPE": 6.6,
+   "avgTargetRPE": null,
+   "minutes": 140
   }
  ],
  "bodyweight": [
