@@ -1,17 +1,17 @@
 {
  "v": 1,
- "generatedAt": "2026-11-28T17:49:00.051Z",
+ "generatedAt": "2026-11-29T15:46:14.199Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 71,
-  "sets": 644,
+  "sessions": 72,
+  "sets": 653,
   "missed": 3,
-  "reps": 3756,
-  "tonnage": 257079,
+  "reps": 3783,
+  "tonnage": 260611,
   "firstDate": "2026-08-05",
   "lastDate": "2026-11-28"
  },
@@ -19,12 +19,12 @@
   {
    "lift": "squat",
    "label": "Squat",
-   "e1rm": 160,
-   "e1rmDate": "2026-10-16",
+   "e1rm": 162.2,
+   "e1rmDate": "2026-11-28",
    "tested": 160,
    "testedDate": "2026-10-16",
    "maxSource": "tested",
-   "change28": -2.2,
+   "change28": 2.2,
    "trend": [
     {
      "date": "2026-08-07",
@@ -228,6 +228,13 @@
      "deload": false,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-11-28",
+     "value": 162.2,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -541,6 +548,13 @@
      "deload": false,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-11-28",
+     "value": 105.4,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -742,6 +756,13 @@
      "deload": false,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-11-28",
+     "value": 182.2,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   }
@@ -757,11 +778,11 @@
   },
   {
    "exercise": "Low-Bar Back Squat",
-   "e1rm": 160,
-   "date": "2026-10-16",
-   "load": 160,
-   "reps": 1,
-   "rpe": 10
+   "e1rm": 162.2,
+   "date": "2026-11-28",
+   "load": 140,
+   "reps": 3,
+   "rpe": 8
   },
   {
    "exercise": "High-Bar Back Squat",
@@ -839,40 +860,40 @@
  ],
  "lastSession": {
   "date": "2026-11-28",
-  "label": "C1 W2 · Day 4 · Technique",
+  "label": "C1 W2 · Day 5 · Strength",
   "cycle": 1,
   "week": 2,
-  "day": 4,
+  "day": 5,
   "phase": "load",
-  "sets": 8,
-  "reps": 32,
-  "tonnage": 2960,
-  "avgRPE": 6.6,
+  "sets": 9,
+  "reps": 27,
+  "tonnage": 3533,
+  "avgRPE": 8.4,
   "avgTargetRPE": null,
-  "minutes": 140,
+  "minutes": null,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Deadlift",
-    "detail": "145×2@6, 145×2@6, 145×2@6, 145×2@7",
-    "topKg": 145
+    "exercise": "Low-Bar Back Squat",
+    "detail": "140×3@8, 140×3@8.5, 140×3@8.5",
+    "topKg": 140
    },
    {
-    "exercise": "Close-Grip Bench Press",
-    "detail": "75×6@7, 75×6@7, 75×6@7, 75×6@7",
-    "topKg": 75
+    "exercise": "Bench Press",
+    "detail": "92.5×3@8.5, 92.5×3@8.5, 92.5×3@8.5",
+    "topKg": 92.5
+   },
+   {
+    "exercise": "Deadlift",
+    "detail": "160×3@8.5, 160×3@8.5, 160×3@8.5",
+    "topKg": 160
    }
   ],
   "prs": [
    {
-    "exercise": "Deadlift",
-    "gain": 0.611,
-    "e1rm": 173.238
-   },
-   {
-    "exercise": "Close-Grip Bench Press",
-    "gain": 3.703,
-    "e1rm": 98.425
+    "exercise": "Low-Bar Back Squat",
+    "gain": 4.458,
+    "e1rm": 162.225
    }
   ]
  },
@@ -1870,6 +1891,20 @@
    "avgRPE": 6.6,
    "avgTargetRPE": null,
    "minutes": 140
+  },
+  {
+   "date": "2026-11-28",
+   "label": "C1 W2 · Day 5 · Strength",
+   "cycle": 1,
+   "week": 2,
+   "day": 5,
+   "phase": "load",
+   "sets": 9,
+   "reps": 27,
+   "tonnage": 3533,
+   "avgRPE": 8.4,
+   "avgTargetRPE": null,
+   "minutes": null
   }
  ],
  "bodyweight": [
