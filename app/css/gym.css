@@ -78,6 +78,45 @@
   border: 1px solid color-mix(in srgb, var(--accent) 60%, black);
 }
 
+/* a lift's past: the record at today's sets x reps, and the sessions behind it */
+.log { margin-bottom: 12px; }
+.log__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; }
+.log__k { font-size: .625rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); font-weight: 700; }
+.log__v { font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.log__v small { font-size: .75rem; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
+.log__src { margin-left: auto; font-size: .719rem; color: var(--text-3); }
+.log__none { font-size: .813rem; color: var(--text-2); }
+.log__next { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: .813rem; color: var(--text-2); }
+.log__next .ico { width: 15px; height: 15px; color: var(--good); }
+.log__next b { color: var(--text); font-variant-numeric: tabular-nums; }
+.log__next--now { color: var(--good); font-weight: 650; }
+.log__rows { margin-top: 8px; }
+.log__rows:first-child { margin-top: 0; }
+.log__row {
+  display: grid; grid-template-columns: 62px 1fr auto; gap: 8px; align-items: baseline;
+  padding: 6px 0; border-top: 1px solid var(--line);
+}
+.log__rows:first-child > .log__row:first-child { border-top: 0; padding-top: 0; }
+.log__when { display: flex; flex-direction: column; font-size: .688rem; line-height: 1.35; color: var(--text-2); font-weight: 600; }
+.log__when > span + span { color: var(--text-3); font-weight: 500; }
+.log__sets {
+  display: flex; flex-wrap: wrap; gap: 1px 10px;
+  font-family: var(--mono); font-size: .719rem; font-variant-numeric: tabular-nums;
+}
+.log__row--other .log__when, .log__row--other .log__sets { color: var(--text-3); }
+.log__row--pr .log__sets { color: var(--good); font-weight: 650; }
+.log__row--pinned { border-top-style: dashed; }
+.log__row .pill { align-self: center; padding: 1px 7px; font-size: .625rem; }
+.log__more > summary {
+  display: flex; align-items: center; gap: 6px; padding: 8px 0 2px;
+  border-top: 1px solid var(--line); list-style: none; cursor: pointer;
+  font-size: .719rem; font-weight: 650; color: var(--text-2);
+}
+.log__more > summary::-webkit-details-marker { display: none; }
+.log__more > summary .ico { width: 14px; height: 14px; transition: transform .18s; }
+.log__more[open] > summary { padding-bottom: 6px; }
+.log__more[open] > summary .ico { transform: rotate(90deg); }
+
 /* ---- set rows -------------------------------------------------------- */
 .sets { display: flex; flex-direction: column; gap: 8px; }
 .set {

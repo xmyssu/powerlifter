@@ -11,7 +11,8 @@
 import { html, raw, esc, icon, $, $$, toast, sheet, closeSheet, confirmSheet, fmtDuration, haptic, fmtDate } from '../ui.js';
 import { fmtLoadBare, plateBreakdown, roundToLoadable, loadStep, e1RM, fmtRPE, normalizeRPE, loadFor, parseNum, convertLoad,
          rpeFor, pctOf1RM, repsLeftWords, RPE_MIN, RPE_MAX } from '../rpe.js';
-import { resolveDay, completeSession, discardSession, slotHistory, lastComparable, lastLoadOf, templateOf,
+import { resolveDay, completeSession, discardSession, slotHistory, lastComparable, lastLoadOf, liftRecord, chasesPR, schemeOf,
+         templateOf,
          loadOptsFor, warmupFor, isSubmaximalSlot, isCompetitionSlot, easyMaxDetail, RELIABLE_E1RM_REPS,
          pctCaption, heavyCheckMax, readsHeavy, cardDropLoad, slotFor, tradeOptions } from '../program.js';
 import { RPE_SCALE, REST_GUIDE } from '../templates.js';
@@ -34,6 +35,8 @@ let unsubTimer = null;
 const liveCards = new Map();
 /** `${sessionId}:${slotKey}` pairs already given the RPE-calibration note, so it is said once per lift per session. */
 const calibrationShown = new Set();
+/** Lift cards whose earlier sessions are unfolded, by slotKey, so a logged set's redraw does not fold them. */
+const logOpen = new Set();
 
 /* ---- helpers ---------------------------------------------------------- */
 
@@ -246,7 +249,7 @@ function exerciseCard(entry, resolved, i, st, ses, goals = []) {
 
     ${isOpen ? `<div class="ex__body">
       ${rxStrip(entry, slot, st)}
-      ${attemptMode ? rampStrip(slot, units) : lastTimeStrip(st, entry, slot)}
+      ${attemptMode ? rampStrip(slot, units) : historyStrip(st, ses, entry, slot, resolved)}
       ${nextIdx === 0 && !attemptMode ? warmupStrip(entry, st) : ''}
       ${slot?.loadNote && nextIdx === 0 ? `<p class="cite" style="margin-bottom:10px">${esc(slot.loadNote)}</p>` : ''}
       ${coarseNote(slot, st)}
@@ -388,31 +391,113 @@ function barViz(pb) {
   </div>`;
 }
 
-function lastTimeStrip(st, entry, slot) {
-  // By the exercise on the card, which may have been swapped for this session:
-  // last time on the pulldown is no help to a lifter doing pull-ups today.
-  const prev = lastComparable(st, entry.slotKey, {
-    reps: entry.targetReps,
-    excludeSessionId: st.activeSessionId,
-    exerciseId: entry.exerciseId,
+/* ---- a lift's past ----------------------------------------------------- */
+
+/** How many recent sessions a lift card lists before folding the rest away. */
+const LOG_ROWS = 4;
+
+/**
+ * Where a past session sat in the program, short enough for a row. A week
+ * number from before this program started belongs to a different plan, so such
+ * a row only says it is earlier; the date under it says when.
+ */
+function logLabel(h, since) {
+  if (h.phase === 'deload') return 'Deload';
+  if (h.phase === 'painWeek') return 'High-rep';
+  if (h.phase === 'meetWeek') return 'Meet wk';
+  if (h.phase === 'postMeet') return 'Post-meet';
+  if (h.phase === 'test') return 'Test';
+  if (since && h.date < since) return 'Earlier';
+  return `C${h.cycle} wk ${h.week}`;
+}
+
+const setWords = (s) => `${fmtLoadBare(s.load)}×${s.reps}${s.rpe != null ? `@${fmtRPE(s.rpe)}` : ''}`;
+
+function logRow(h, { match, pr, pinned = false, since = null }) {
+  return `<div class="log__row${match ? '' : ' log__row--other'}${pr ? ' log__row--pr' : ''}${pinned ? ' log__row--pinned' : ''}">
+    <span class="log__when"><span>${esc(logLabel(h, since))}</span><span>${esc(fmtDate(h.date))}</span></span>
+    <span class="log__sets">${h.sets.map((s) => `<span>${esc(setWords(s))}</span>`).join('')}</span>
+    ${pr ? '<span class="pill pill--good">PR</span>' : ''}
+  </div>`;
+}
+
+/**
+ * This lift's past, under the prescription: the record at today's sets × reps,
+ * the weight that beats it, and the sessions behind both.
+ *
+ * It replaces a single "last time" line, which could only say what one session
+ * did, and the session worth beating is often not the last one. So the record
+ * is looked for across the whole history at exactly today's sets and reps
+ * (`liftRecord`), and when it is older than the recent rows it is pinned under
+ * them. Rows at another scheme stay, dimmed: they are the context, not the
+ * comparison. Days meant to stay easy keep the record and the rows and lose only
+ * the target (`chasesPR`).
+ *
+ * The record is in the profile's unit (`slotHistory` converts), and today's
+ * loads are in the session's, so they are converted before they are compared.
+ */
+function historyStrip(st, ses, entry, slot, resolved) {
+  const sets = entry.targetSets ?? entry.sets.length;
+  const reps = slot?.timed ? null : entry.targetReps;
+  const log = liftRecord(st, entry.slotKey, {
+    exerciseId: entry.exerciseId, sets, reps, excludeSessionId: st.activeSessionId,
   });
-  if (!prev) return '';
-  const sets = prev.sets.map((s) => `${fmtLoadBare(s.load)}×${s.reps}${s.rpe ? `@${fmtRPE(s.rpe)}` : ''}`).join('  ');
-  // Say which comparison this is. "Last time at 5 reps" from three weeks ago is
-  // a useful number; the same numbers labelled "last time" right after a deload
-  // are how a lifter concludes they have gone backwards. One found outside this
-  // slot — another day, or the program before this one — gets its date, since
-  // its week number belongs to a different plan.
-  const at = prev.matchedReps ? ` at ${entry.targetReps} reps` : '';
-  const label = prev.source !== 'slot'
-    ? `Last time${at} · ${fmtDate(prev.date)}${prev.phase === 'postMeet' ? ' · light week' : prev.phase === 'deload' ? ' · deload' : ''}`
-    : prev.matchedReps
-      ? `Last time at ${entry.targetReps} reps · wk ${prev.week}`
-      : prev.phase === 'deload' ? `Last time · deload` : `Last time · wk ${prev.week}`;
-  return `<div class="card card--flat card--pad-sm" style="margin-bottom:12px">
-    <div class="row-between" style="gap:8px">
-      <span class="tiny dim">${esc(label)}</span>
-      <span class="tiny mono" style="text-align:right">${esc(sets)}</span>
+  if (!log) return '';
+  const units = st.profile.units;
+  const from = ses?.units || units;
+  const since = st.program?.startDate || null;
+  const { pr, next } = log;
+  const scheme = `${sets}×${reps}`;
+  // With no rep target there is no comparison to dim the other rows against.
+  const match = (h) => !(reps > 0) || (!!h.scheme && h.scheme.sets === sets && h.scheme.reps === reps);
+
+  let head = '';
+  if (reps > 0) {
+    const push = chasesPR(st, resolved, slot);
+    // Today's logged sets, once they make the whole scheme: the card collapses
+    // on the last set, and reopened it should say the record fell, not that it
+    // still might.
+    const logged = entry.sets.filter((s) => s.done && !s.failed && s.load > 0 && s.reps > 0)
+      .map((s) => ({ ...s, load: convertLoad(s.load, from, units) }));
+    const now = schemeOf({ sets: logged, targetReps: reps });
+    const made = push && now && now.sets === sets && now.reps === reps && (!pr || now.load > pr.scheme.load + 1e-9);
+    const today = convertLoad(entry.plannedLoad, from, units);
+
+    head = pr
+      ? `<div class="log__head">
+          <span class="log__k">${esc(scheme)} PR</span>
+          <span class="log__v">${fmtLoadBare(pr.scheme.load)} <small>${esc(units)}</small></span>
+          <span class="log__src">${esc(logLabel(pr, since))} · ${esc(fmtDate(pr.date))}</span>
+        </div>`
+      : `<div class="log__head">
+          <span class="log__k">${esc(scheme)} PR</span>
+          <span class="log__none">${push ? `None yet. Today's ${esc(scheme)} sets it.` : 'None logged yet.'}</span>
+        </div>`;
+    if (made) {
+      head += `<div class="log__next log__next--now">${icon('trophy')}<span>${pr
+        ? `New PR: ${fmtLoadBare(now.load)} ${esc(units)} for ${esc(scheme)}, up from ${fmtLoadBare(pr.scheme.load)}.`
+        : `First ${esc(scheme)} on record: ${fmtLoadBare(now.load)} ${esc(units)}.`}</span></div>`;
+    } else if (push && pr && next != null) {
+      head += today > pr.scheme.load + 1e-9
+        ? `<div class="log__next log__next--now">${icon('trophy')}<span>Today's ${fmtLoadBare(today)} ${esc(units)} is a new PR if you get all ${esc(scheme)}.</span></div>`
+        : `<div class="log__next">${icon('target')}<span>Next PR: <b>${fmtLoadBare(next)} ${esc(units)}</b> for ${esc(scheme)}</span></div>`;
+    }
+  }
+
+  const recent = log.rows.slice(0, LOG_ROWS);
+  const pinned = pr && !recent.includes(pr) ? pr : null;
+  const rest = log.rows.slice(LOG_ROWS).filter((h) => h !== pinned);
+  const row = (h, o = {}) => logRow(h, { match: match(h), pr: h === pr, since, ...o });
+
+  return `<div class="card card--flat card--pad-sm log">
+    ${head}
+    <div class="log__rows">
+      ${recent.map((h) => row(h)).join('')}
+      ${pinned ? row(pinned, { pinned: true }) : ''}
+      ${rest.length ? `<details class="log__more" data-log-more="${esc(entry.slotKey)}"${logOpen.has(entry.slotKey) ? ' open' : ''}>
+        <summary>${icon('chevron')}${rest.length} earlier session${rest.length === 1 ? '' : 's'}</summary>
+        ${rest.map((h) => row(h)).join('')}
+      </details>` : ''}
     </div>
   </div>`;
 }
@@ -1424,6 +1509,10 @@ function mount(root, ctx) {
   $$('[data-notes]', root).forEach((b) => b.onclick = () => openNote(ctx, null));
   $$('[data-finish]', root).forEach((b) => b.onclick = () => finish(ctx));
   $$('[data-discard]', root).forEach((b) => b.onclick = () => discard(ctx));
+  $$('[data-log-more]', root).forEach((d) => d.ontoggle = () => {
+    if (d.open) logOpen.add(d.dataset.logMore);
+    else logOpen.delete(d.dataset.logMore);
+  });
 
   // Adding or removing a set is the lifter re-prescribing, not failing to
   // complete a prescription — so the target moves with it. Without this,

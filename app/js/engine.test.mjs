@@ -29,7 +29,7 @@ const { buildProgram, resolveDay, startSession, completeSession, resolveAssessme
         goalFor, setGoalFor, goalPace, goalTargetFor, driftPerWeek, easyMaxDetail, bestEstimateDetail,
         maxDraftFor, applyMaxUpdate, markSetMissed, CARD_RPE_SLACK, heavyCheckMax, readsHeavy, cardDropLoad,
         pctCaption, competitionChoice, RECORD_BINDS_DAYS, startPostMeet, finishPostMeet, postMeetStatus,
-        switchProgram, isoPlusDays } = await import('./program.js');
+        switchProgram, isoPlusDays, schemeOf, nextLoadAbove, liftRecord, chasesPR } = await import('./program.js');
 const { meetProgress, targetLine, attemptAdvice, MEET_ORDER } = await import('./meet.js');
 const { fmtDate } = await import('./ui.js');
 const { pctOf1RM, e1RM, loadFor, plateBreakdown, roundToLoadable, plateLabel, minIncrement, convertLoad,
@@ -4211,6 +4211,129 @@ hr('31. Trading grip work for ab work');
   const next = card(store.getState(), { week: 2, day: 4 }, 'a4_ab');
   eq(next.lastLoad, 30, 'Day 4\'s ab card shows the ab work done on Day 6');
   eq(next.lastTime?.source, 'exercise', 'found by the exercise');
+}
+
+/* ======================================================================
+   32. Records at the same sets x reps
+   ====================================================================== */
+hr('32. Records at the same sets x reps');
+{
+  const set = (load, reps, rpe = 8) => ({ load, reps, rpe, done: true });
+  let n = 0;
+  /** One finished session with a single entry, a strength-day squat unless told otherwise. */
+  const ses = (date, sets, { targetReps = 3, ex = 'sq-a', week = 1, cycle = 1, phase = 'load', units = 'kg', slotKey = 'd3_squat' } = {}) => ({
+    id: `pr${++n}`, date, status: 'done', cycle, week, day: 3, phase, units,
+    entries: [{ slotKey, exerciseId: ex, targetSets: sets.length, targetReps, targetRPE: 8,
+                plannedLoad: sets[0].load, sets }],
+  });
+  const kgBar = { units: 'kg', barWeight: 20, plates: [25, 20, 15, 10, 5, 2.5, 1.25], microplates: false };
+
+  /* ---- what a session counts as ---- */
+  const sc = (sets, targetReps = 3) => schemeOf({ sets, targetReps });
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  ok(same(sc([set(80, 3), set(80, 3), set(80, 3)]), { sets: 3, reps: 3, load: 80 }), 'three triples at 80 is 3x3 at 80');
+  eq(sc([set(82.5, 3), set(80, 3), set(80, 3)]).load, 80, 'mixed weights count at the one every set reached');
+  eq(sc([set(80, 3), set(80, 3), set(80, 4)]).reps, 3, 'an extra rep on one triple still leaves three triples');
+  eq(sc([set(80, 5), set(80, 5), set(80, 3)], 5), null, 'a set that fell short of the target leaves no scheme at all');
+  ok(same(sc([set(80, 4), set(80, 4), set(80, 4)], 5), { sets: 3, reps: 4, load: 80 }), 'sets that all came up a rep short are fours');
+  eq(sc([set(80, 5), set(80, 5), set(80, 5)], 3).reps, 5, 'fives on a triples day are fives, not triples');
+  eq(sc([]), null, 'no sets, no scheme');
+
+  /* ---- the record, and what beats it ---- */
+  const state = {
+    profile: kgBar,
+    program: { choices: { d3_squat: 'sq-a' } },
+    sessions: [
+      ses('2026-08-01', [set(75, 5, 7), set(75, 5, 7.5), set(75, 5, 8)], { targetReps: 5, week: 1 }),
+      ses('2026-08-08', [set(77.5, 4), set(77.5, 4), set(77.5, 4)], { targetReps: 4, week: 2 }),
+      ses('2026-08-15', [set(82.5, 3, 7), set(80, 3, 7.5), set(80, 3, 8)], { targetReps: 3, week: 3 }),
+      ses('2026-08-22', [set(70, 3, 6), set(70, 3, 6)], { targetReps: 3, week: 4, phase: 'deload' }),
+      ses('2026-08-29', [set(80, 5), set(80, 5), set(80, 3)], { targetReps: 5, week: 1, cycle: 2 }),
+      ses('2026-09-05', [set(85, 4), set(85, 4), set(85, 4), set(85, 4)], { targetReps: 4, week: 2, cycle: 2 }),
+      ses('2026-09-12', [set(80, 3, 6), set(80, 3, 6), set(80, 3, 6.5)], { targetReps: 3, week: 3, cycle: 2 }),
+      ses('2026-09-19', [set(100, 3), set(100, 3), set(100, 3)], { targetReps: 3, ex: 'sq-b', cycle: 3 }),
+    ],
+  };
+  const rec = (sets, reps, opts = {}) => liftRecord(state, 'd3_squat', { exerciseId: 'sq-a', sets, reps, ...opts });
+
+  const r33 = rec(3, 3);
+  eq(r33.rows.length, 7, 'every session on this exercise, and none on the one swapped in later');
+  eq(r33.rows[0].date, '2026-09-12', 'newest first');
+  eq(r33.pr?.scheme.load, 80, '3x3 PR is 80: one triple at 82.5 is not three of them');
+  eq(r33.pr?.date, '2026-09-12', 'of two 3x3s at 80, the record is the one logged easier');
+  eq(r33.next, 82.5, 'and the next PR is the smallest jump the plates make');
+  eq(rec(3, 5).pr?.scheme.load, 75, '3x5 PR skips the session whose last set at 80 fell short');
+  eq(rec(3, 5).next, 77.5, '...so 77.5 beats it');
+  eq(rec(3, 4).pr?.scheme.load, 77.5, 'four sets of four is not a 3x4');
+  eq(rec(4, 4).pr?.scheme.load, 85, '...it is its own 4x4');
+  eq(rec(2, 3).pr?.phase, 'deload', 'two triples are a record of their own, apart from three');
+  const r36 = rec(3, 6);
+  ok(r36.pr === null && r36.next === null && r36.rows.length === 7, 'no record at a scheme never done, and the rows are still there');
+  eq(liftRecord(state, 'd3_squat', { exerciseId: 'sq-b', sets: 3, reps: 3 }).pr?.scheme.load, 100, 'a swapped-in exercise keeps its own record');
+  eq(liftRecord(state, 'd1_bench', { sets: 3, reps: 3 }), null, 'a slot with no history has nothing to show');
+  eq(rec(3, 3, { excludeSessionId: r33.pr.sessionId }).pr?.date, '2026-08-15', 'the session being logged never counts against itself');
+
+  const missed = { ...state, sessions: [ses('2026-10-01', [set(80, 3), set(80, 3), { load: 80, reps: 0, rpe: null, failed: true, done: true }])] };
+  eq(liftRecord(missed, 'd3_squat', { exerciseId: 'sq-a', sets: 3, reps: 3 }).pr, null, 'a missed third triple is not three triples');
+  eq(liftRecord(missed, 'd3_squat', { exerciseId: 'sq-a', sets: 2, reps: 3 }).pr?.scheme.load, 80, '...it is two');
+
+  const lbs = { ...state, sessions: [ses('2026-10-03', [set(185, 3), set(185, 3), set(185, 3)], { units: 'lb' })] };
+  const rl = liftRecord(lbs, 'd3_squat', { exerciseId: 'sq-a', sets: 3, reps: 3 });
+  near(rl.pr.scheme.load, 83.91, 'a session logged in pounds is read in kilos');
+  eq(rl.next, 85, 'and the next PR is the next weight the plates make above it');
+
+  /* ---- whose sessions count: the same day's work, in any program ---- */
+  const three = (load) => [set(load, 3), set(load, 3), set(load, 3)];
+  const wide = {
+    ...state,
+    sessions: [
+      ses('2026-07-01', three(90), { slotKey: 'a5_squat' }),                     // the accumulation block's strength day
+      ses('2026-07-08', three(150), { slotKey: 'd2_squat' }),                    // a technique day (artificially heavy)
+      ses('2026-07-09', three(95), { slotKey: 'a3_squat' }),                     // the accumulation block's technique day
+      ses('2026-07-15', three(200), { slotKey: 'test_squat', phase: 'test' }),   // never a test day
+      ses('2026-07-20', three(88)),
+      ses('2026-07-02', [set(70, 8), set(70, 8), set(70, 8)], { slotKey: 'd4_horpull', ex: 'row-x', targetReps: 8 }),
+    ],
+  };
+  const sq = (slotKey) => liftRecord(wide, slotKey, { exerciseId: 'sq-a', sets: 3, reps: 3 });
+  eq(sq('d3_squat').pr?.scheme.load, 90, "a strength day's record carries over from the last program's strength day");
+  ok(!sq('d3_squat').rows.some((h) => h.slotKey === 'd2_squat' || h.slotKey === 'a3_squat'), '...and never takes a technique day');
+  ok(!sq('d3_squat').rows.some((h) => h.slotKey === 'test_squat'), '...or a test day');
+  eq(sq('d2_squat').pr?.scheme.load, 150, "the technique day keeps its own record");
+  ok(sq('d2_squat').rows.every((h) => h.slotKey === 'd2_squat' || h.slotKey === 'a3_squat'), '...from technique days only, in either program');
+  eq(liftRecord(wide, 'd3_horpull', { exerciseId: 'row-x', sets: 3, reps: 8 }).pr?.scheme.load, 70,
+    'an accessory follows its exercise to whichever day it was done on');
+
+  /* ---- one step up, on whatever the exercise is loaded with ---- */
+  eq(nextLoadAbove(80, kgBar), 82.5, '+2.5 on 1.25 kg plates');
+  eq(nextLoadAbove(80, { ...kgBar, plates: [...kgBar.plates, 0.5], microplates: true }), 81, 'one microplate pair on a set that has them');
+  eq(nextLoadAbove(64, { ...kgBar, loading: { mode: 'stack', start: 8, step: 8 } }), 72, 'one notch on a stack');
+  eq(nextLoadAbove(81.1, kgBar), 82.5, 'an off-grid record rounds up to the next loadable weight');
+  eq(nextLoadAbove(12, kgBar), 14.5, 'under the bar, one step more rather than the bar itself');
+  eq(nextLoadAbove(0, kgBar), null, 'nothing logged, nothing to beat');
+
+  /* ---- which days name a weight to beat ---- */
+  store.update((s) => {
+    Object.assign(s, store.defaultState());
+    s.maxes = { squat: { value: 150 }, bench: { value: 100 }, deadlift: { value: 180 } };
+    s.program = buildProgram({ templateId: INTERMEDIATE_PL.id });
+    s.onboarded = true;
+  });
+  const on = (st, pos, key) => { const r = resolveDay(st, pos); return [r, key ? r.slots.find((x) => x.slotKey === key) : r.slots[0]]; };
+  let st = store.getState();
+  ok(chasesPR(st, ...on(st, { week: 3, day: 3, phase: 'load' }, 'd3_squat')), 'a strength-day triple is there to be beaten');
+  ok(chasesPR(st, ...on(st, { week: 1, day: 1, phase: 'load' }, 'd1_bench')), 'so is the volume day');
+  ok(!chasesPR(st, ...on(st, { week: 1, day: 2, phase: 'load' }, 'd2_squat')), 'the RPE 5 technique day is not');
+  ok(!chasesPR(st, ...on(st, { week: 4, day: 3, phase: 'deload' }, 'd3_squat')), 'nor a deload');
+  ok(!chasesPR(st, ...on(st, { week: 4, day: 3, phase: 'painWeek' }, 'd3_squat')), 'nor the high-rep week');
+
+  store.update((s) => { s.program.meetDate = isoPlusDays(store.todayISO(), 28); enterPeak(s); });
+  st = store.getState();
+  ok(chasesPR(st, ...on(st, { week: 1, day: 3, phase: 'load' }, 'd3_squat')), 'peak week 1 triples are still loading');
+  const [opener, openerSlot] = on(st, { week: 3, day: 4, phase: 'load' });
+  eq(opener.peakKind, 'openers', '(peak week 3, day 4 is the opener rehearsal)');
+  ok(!chasesPR(st, opener, openerSlot), 'an opener is a rehearsal at a chosen weight, not a record attempt');
+  ok(!chasesPR(st, ...on(st, { week: 4, day: 1, phase: 'meetWeek' }, 'd1_bench')), 'nor is the meet-week taper');
 }
 
 /* ======================================================================

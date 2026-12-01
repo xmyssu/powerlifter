@@ -717,6 +717,138 @@ export function lastLoadOf(lastTime) {
   return sets.length ? sets[sets.length - 1].load : null;
 }
 
+/* ---- records ---------------------------------------------------------- */
+
+/**
+ * One logged session of a slot as a scheme: how many sets, of how many reps, at
+ * what weight. Null when it is not one.
+ *
+ * A record only counts against the same work. With fewer sets or fewer reps the
+ * lifter would simply have taken a heavier bar, so three triples, three fives
+ * and two triples are three separate records. The weight is the lightest set's,
+ * the one every set reached: 82.5, 80, 80 is three triples at 80.
+ *
+ * The reps are the ones every set got. Sets that disagree still make a scheme
+ * when every one of them reached the session's own rep target — an extra rep on
+ * one triple does not stop it being three triples — and otherwise make none:
+ * 5, 5, 3 is neither three fives nor three triples.
+ *
+ * Missed attempts are already gone (`slotHistory` drops them), so a triple that
+ * did not go up leaves the session a set short rather than a set lighter.
+ */
+export function schemeOf(h) {
+  const sets = h?.sets || [];
+  if (!sets.length) return null;
+  const reps = sets.map((x) => x.reps);
+  const lo = Math.min(...reps);
+  const target = h.targetReps > 0 ? h.targetReps : null;
+  const r = lo === Math.max(...reps) ? lo : target != null && lo >= target ? target : null;
+  if (!(r > 0)) return null;
+  return { sets: sets.length, reps: r, load: Math.min(...sets.map((x) => x.load)) };
+}
+
+/**
+ * The lightest weight this exercise can be loaded to that is heavier than
+ * `load`: what beating it takes on this bar, rack or stack.
+ */
+export function nextLoadAbove(load, loadOpts = {}) {
+  if (!(load > 0)) return null;
+  const step = loadStep(loadOpts) || 2.5;
+  const plus = +(load + step).toFixed(3);
+  // Under the bar the grid has nothing to say (dumbbells logged on a barbell
+  // profile), so the next weight is one step more.
+  if (load < gridFloor(loadOpts) - 1e-9) return plus;
+  let next = roundToLoadable(load, loadOpts);
+  for (let i = 0; i < 3 && !(next > load + 1e-9); i++) next = roundToLoadable(next + step, loadOpts);
+  return next > load + 1e-9 ? next : plus;
+}
+
+/** The mean RPE a session's sets were logged at, or null when none were. */
+function meanRPE(sets) {
+  const r = sets.map((x) => x.rpe).filter((x) => x != null);
+  return r.length ? r.reduce((a, b) => a + b, 0) / r.length : null;
+}
+
+/**
+ * The sessions a lift card's record and rows are drawn from: this day's work on
+ * this exercise, wherever it was logged.
+ *
+ * The same reach as `lastComparable`, without its narrowing to one pick. A main
+ * lift's record belongs to its day: the strength day's squat triples at RPE 8
+ * and the technique day's at RPE 5 are the same sets and reps of the same lift,
+ * and the first is no number for the second to chase. So a competition slot
+ * takes its own sessions and the same exercise in the same kind of slot
+ * (`slotKind`) in any program, so the record survives a change of program, and
+ * never a test day, a light week or a meet. Anything else follows the exercise
+ * anywhere, as its last time does: its loads are the lifter's own, and three
+ * sets of eight on it are three sets of eight whichever day they fell on. A swap
+ * starts a new history either way: a front squat's best is not a back squat's.
+ */
+function recordPool(state, slotKey, exId, excludeSessionId) {
+  const notNow = (h) => h.sessionId !== excludeSessionId;
+  if (!exId) return slotHistory(state, slotKey).filter(notNow);
+  const all = exerciseHistory(state, exId).filter(notNow);
+  const ctx = slotContext(state, slotKey);
+  if (!isCompetitionSlot(ctx?.slot)) return all;
+  const kind = slotKind(ctx.day, ctx.slot);
+  return all.filter((h) => {
+    if (h.slotKey === slotKey) return true;
+    const c = SLOT_REGISTRY.get(h.slotKey);
+    if (!c?.program || h.phase === 'meetWeek' || h.phase === 'test' || h.phase === 'postMeet') return false;
+    return slotKind(c.day, c.slot) === kind;
+  });
+}
+
+/**
+ * A lift's past for its card (`recordPool`): the sessions newest first, the
+ * best of them at `sets` × `reps`, and the weight that would beat it.
+ *
+ * The record is the heaviest. Between equal weights it is the one logged easier
+ * (80 at RPE 7 says more about the next attempt than 80 at 9), then the newer.
+ *
+ * Returns null when there is no history on this exercise; otherwise
+ * `{ rows, pr, next }`, every row carrying its `scheme`, and `pr` and `next`
+ * null when nothing logged matches the scheme asked about.
+ */
+export function liftRecord(state, slotKey, { exerciseId = null, sets = null, reps = null, excludeSessionId = null } = {}) {
+  const ex = exerciseId || state.program?.choices?.[slotKey] || null;
+  const rows = recordPool(state, slotKey, ex, excludeSessionId)
+    .map((h) => ({ ...h, scheme: schemeOf(h), rpeMean: meanRPE(h.sets) }))
+    .reverse();
+  if (!rows.length) return null;
+
+  let pr = null;
+  if (sets > 0 && reps > 0) {
+    for (const h of rows) {
+      const s = h.scheme;
+      if (!s || s.sets !== sets || s.reps !== reps) continue;
+      const heavier = !pr || s.load > pr.scheme.load + 1e-9;
+      const easier = pr && Math.abs(s.load - pr.scheme.load) <= 1e-9
+        && h.rpeMean != null && (pr.rpeMean == null || h.rpeMean < pr.rpeMean - 1e-9);
+      if (heavier || easier) pr = h;
+    }
+  }
+  return { rows, pr, next: pr ? nextLoadAbove(pr.scheme.load, loadOptsFor(state, ex)) : null };
+}
+
+/**
+ * Whether a card should name a weight to beat.
+ *
+ * Only where the day is there to be pushed. Technique and primer work is written
+ * to stay easy (`isSubmaximalSlot`); a deload, the meet week's taper, the
+ * high-rep week and the week after a meet are light on purpose; and an opener is
+ * a rehearsal at a weight chosen in advance. A number to beat on any of those is
+ * an invitation to undo the day. The record itself is still shown there.
+ */
+export function chasesPR(state, resolved, slot) {
+  if (!resolved || !slot || slot.timed) return false;
+  if (resolved.isTest || resolved.isMeet || resolved.isPostMeet || resolved.isPainWeek) return false;
+  if (resolved.isDeload || slot.slotDeload) return false;
+  // Peak weeks 1 and 2, and the mains that keep climbing in week 3, are loading.
+  if (resolved.peakKind && resolved.peakKind !== 'load' && resolved.peakKind !== 'week3') return false;
+  return !isSubmaximalSlot(state, slot.slotKey);
+}
+
 /* ---- max testing ------------------------------------------------------ */
 
 /**
