@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-02T17:02:58.204Z",
+ "generatedAt": "2026-12-03T17:59:03.231Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 75,
-  "sets": 674,
+  "sessions": 76,
+  "sets": 684,
   "missed": 3,
-  "reps": 3873,
-  "tonnage": 267467,
+  "reps": 3898,
+  "tonnage": 269852,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-02"
+  "lastDate": "2026-12-03"
  },
  "lifts": [
   {
@@ -239,6 +239,13 @@
     {
      "date": "2026-11-30",
      "value": 149.3,
+     "deload": false,
+     "soft": false,
+     "submax": true
+    },
+    {
+     "date": "2026-12-03",
+     "value": 156.4,
      "deload": false,
      "soft": false,
      "submax": true
@@ -576,6 +583,13 @@
      "deload": false,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-03",
+     "value": 104.3,
+     "deload": false,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -880,41 +894,46 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-02",
-  "label": "C1 W3 · Day 2 · Volume",
+  "date": "2026-12-03",
+  "label": "C1 W3 · Day 3 · Technique",
   "cycle": 1,
   "week": 3,
-  "day": 2,
+  "day": 3,
   "phase": "load",
-  "sets": 6,
-  "reps": 30,
-  "tonnage": 1225,
-  "avgRPE": 6.7,
+  "sets": 10,
+  "reps": 25,
+  "tonnage": 2385,
+  "avgRPE": 6.3,
   "avgTargetRPE": null,
-  "minutes": 44,
+  "minutes": 137,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Weighted Back Extension",
-    "detail": "55×5@6, 60×5@7, 60×5@7",
-    "topKg": 60
+    "exercise": "Low-Bar Back Squat",
+    "detail": "135×1@6, 135×1@6, 135×1@6",
+    "topKg": 135
    },
    {
-    "exercise": "Dumbbell Overhead Press",
-    "detail": "22×5@6, 24×5@7, 24×5@7",
-    "topKg": 24
+    "exercise": "Bench Press",
+    "detail": "90×1@6, 90×1@6, 90×1@6, 90×1@6",
+    "topKg": 90
+   },
+   {
+    "exercise": "Barbell Row",
+    "detail": "90×6@7, 90×6@7, 90×6@7",
+    "topKg": 90
    }
   ],
   "prs": [
    {
-    "exercise": "Weighted Back Extension",
-    "gain": 4.157,
-    "e1rm": 76.336
+    "exercise": "Low-Bar Back Squat",
+    "gain": 5.794,
+    "e1rm": 156.431
    },
    {
-    "exercise": "Dumbbell Overhead Press",
-    "gain": 1.663,
-    "e1rm": 30.534
+    "exercise": "Bench Press",
+    "gain": 5.124,
+    "e1rm": 104.287
    }
   ]
  },
@@ -1968,6 +1987,20 @@
    "avgRPE": 6.7,
    "avgTargetRPE": null,
    "minutes": 44
+  },
+  {
+   "date": "2026-12-03",
+   "label": "C1 W3 · Day 3 · Technique",
+   "cycle": 1,
+   "week": 3,
+   "day": 3,
+   "phase": "load",
+   "sets": 10,
+   "reps": 25,
+   "tonnage": 2385,
+   "avgRPE": 6.3,
+   "avgTargetRPE": null,
+   "minutes": 137
   }
  ],
  "bodyweight": [
