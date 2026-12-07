@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-06T11:44:44.722Z",
+ "generatedAt": "2026-12-07T17:39:54.922Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 78,
-  "sets": 701,
+  "sessions": 79,
+  "sets": 707,
   "missed": 3,
-  "reps": 3940,
-  "tonnage": 274472,
+  "reps": 3946,
+  "tonnage": 275132,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-06"
+  "lastDate": "2026-12-07"
  },
  "lifts": [
   {
@@ -256,6 +256,13 @@
      "deload": false,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-07",
+     "value": 155.3,
+     "deload": false,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -604,6 +611,13 @@
      "deload": false,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-07",
+     "value": 107.5,
+     "deload": false,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -922,46 +936,41 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-06",
-  "label": "C1 W3 · Day 5 · Strength",
+  "date": "2026-12-07",
+  "label": "C1 W3 · Day 6 · Primer",
   "cycle": 1,
   "week": 3,
-  "day": 5,
+  "day": 6,
   "phase": "load",
-  "sets": 9,
-  "reps": 18,
-  "tonnage": 2400,
-  "avgRPE": 8.2,
+  "sets": 6,
+  "reps": 6,
+  "tonnage": 660,
+  "avgRPE": 5,
   "avgTargetRPE": null,
-  "minutes": 94,
+  "minutes": 31,
   "unit": "kg",
   "lifts": [
    {
     "exercise": "Low-Bar Back Squat",
-    "detail": "140×2@7.5, 140×2@7.5, 140×2@8.5",
-    "topKg": 140
+    "detail": "130×1@5, 130×1@5, 130×1@5",
+    "topKg": 130
    },
    {
     "exercise": "Bench Press",
-    "detail": "95×2@8, 95×2@8.5, 95×2@8.5",
-    "topKg": 95
-   },
-   {
-    "exercise": "Deadlift",
-    "detail": "165×2@8, 165×2@8.5, 165×2@8.5",
-    "topKg": 165
+    "detail": "90×1@5, 90×1@5, 90×1@5",
+    "topKg": 90
    }
   ],
   "prs": [
    {
-    "exercise": "Bench Press",
-    "gain": 0.62,
-    "e1rm": 106.502
+    "exercise": "Low-Bar Back Squat",
+    "gain": 5.974,
+    "e1rm": 155.317
    },
    {
-    "exercise": "Deadlift",
-    "gain": 2.625,
-    "e1rm": 184.978
+    "exercise": "Bench Press",
+    "gain": 5.974,
+    "e1rm": 107.527
    }
   ]
  },
@@ -2057,6 +2066,20 @@
    "avgRPE": 8.2,
    "avgTargetRPE": null,
    "minutes": 94
+  },
+  {
+   "date": "2026-12-07",
+   "label": "C1 W3 · Day 6 · Primer",
+   "cycle": 1,
+   "week": 3,
+   "day": 6,
+   "phase": "load",
+   "sets": 6,
+   "reps": 6,
+   "tonnage": 660,
+   "avgRPE": 5,
+   "avgTargetRPE": null,
+   "minutes": 31
   }
  ],
  "bodyweight": [
