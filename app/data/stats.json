@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-09T17:03:49.214Z",
+ "generatedAt": "2026-12-10T19:17:02.843Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 80,
-  "sets": 713,
+  "sessions": 81,
+  "sets": 717,
   "missed": 3,
-  "reps": 3982,
-  "tonnage": 278198,
+  "reps": 4002,
+  "tonnage": 278943,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-09"
+  "lastDate": "2026-12-10"
  },
  "lifts": [
   {
@@ -943,34 +943,29 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-09",
-  "label": "Deload · Day 1 · Volume",
+  "date": "2026-12-10",
+  "label": "Deload · Day 2 · Volume",
   "cycle": 1,
   "week": 4,
-  "day": 1,
+  "day": 2,
   "phase": "deload",
-  "sets": 6,
-  "reps": 36,
-  "tonnage": 3066,
-  "avgRPE": 5.2,
+  "sets": 4,
+  "reps": 20,
+  "tonnage": 745,
+  "avgRPE": 5.8,
   "avgTargetRPE": null,
-  "minutes": 66,
+  "minutes": 146,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "High-Bar Back Squat",
-    "detail": "110×5@6, 110×5@6",
-    "topKg": 110
+    "exercise": "Weighted Back Extension",
+    "detail": "50×5@5, 55×5@6",
+    "topKg": 55
    },
    {
-    "exercise": "Bench Press",
-    "detail": "75×5@4, 75×5@5",
-    "topKg": 75
-   },
-   {
-    "exercise": "Lat Pulldown",
-    "detail": "72×8@4, 80×8@6",
-    "topKg": 80
+    "exercise": "Dumbbell Overhead Press",
+    "detail": "22×5@6, 22×5@6",
+    "topKg": 22
    }
   ],
   "prs": []
@@ -2095,6 +2090,20 @@
    "avgRPE": 5.2,
    "avgTargetRPE": null,
    "minutes": 66
+  },
+  {
+   "date": "2026-12-10",
+   "label": "Deload · Day 2 · Volume",
+   "cycle": 1,
+   "week": 4,
+   "day": 2,
+   "phase": "deload",
+   "sets": 4,
+   "reps": 20,
+   "tonnage": 745,
+   "avgRPE": 5.8,
+   "avgTargetRPE": null,
+   "minutes": 146
   }
  ],
  "bodyweight": [
