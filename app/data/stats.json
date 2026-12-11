@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-10T19:17:02.843Z",
+ "generatedAt": "2026-12-11T20:34:26.470Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 81,
-  "sets": 717,
+  "sessions": 82,
+  "sets": 723,
   "missed": 3,
-  "reps": 4002,
-  "tonnage": 278943,
+  "reps": 4018,
+  "tonnage": 280413,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-10"
+  "lastDate": "2026-12-11"
  },
  "lifts": [
   {
@@ -261,6 +261,13 @@
      "date": "2026-12-07",
      "value": 155.3,
      "deload": false,
+     "soft": false,
+     "submax": true
+    },
+    {
+     "date": "2026-12-11",
+     "value": 149.3,
+     "deload": true,
      "soft": false,
      "submax": true
     }
@@ -625,6 +632,13 @@
      "deload": true,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-11",
+     "value": 101.6,
+     "deload": true,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -878,11 +892,11 @@
   },
   {
    "exercise": "Barbell Row",
-   "e1rm": 118.9,
-   "date": "2026-10-01",
-   "load": 95,
-   "reps": 5,
-   "rpe": 7.5
+   "e1rm": 121.8,
+   "date": "2026-12-11",
+   "load": 90,
+   "reps": 6,
+   "rpe": 6
   },
   {
    "exercise": "Pause Squat",
@@ -943,32 +957,43 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-10",
-  "label": "Deload · Day 2 · Volume",
+  "date": "2026-12-11",
+  "label": "Deload · Day 3 · Technique",
   "cycle": 1,
   "week": 4,
-  "day": 2,
+  "day": 3,
   "phase": "deload",
-  "sets": 4,
-  "reps": 20,
-  "tonnage": 745,
-  "avgRPE": 5.8,
+  "sets": 6,
+  "reps": 16,
+  "tonnage": 1470,
+  "avgRPE": 5.2,
   "avgTargetRPE": null,
-  "minutes": 146,
+  "minutes": 240,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Weighted Back Extension",
-    "detail": "50×5@5, 55×5@6",
-    "topKg": 55
+    "exercise": "Low-Bar Back Squat",
+    "detail": "125×1@5, 125×1@5",
+    "topKg": 125
    },
    {
-    "exercise": "Dumbbell Overhead Press",
-    "detail": "22×5@6, 22×5@6",
-    "topKg": 22
+    "exercise": "Bench Press",
+    "detail": "85×1@5, 85×1@5",
+    "topKg": 85
+   },
+   {
+    "exercise": "Barbell Row",
+    "detail": "85×6@5, 90×6@6",
+    "topKg": 90
    }
   ],
-  "prs": []
+  "prs": [
+   {
+    "exercise": "Barbell Row",
+    "gain": 1.56,
+    "e1rm": 121.786
+   }
+  ]
  },
  "sessions": [
   {
@@ -2104,6 +2129,20 @@
    "avgRPE": 5.8,
    "avgTargetRPE": null,
    "minutes": 146
+  },
+  {
+   "date": "2026-12-11",
+   "label": "Deload · Day 3 · Technique",
+   "cycle": 1,
+   "week": 4,
+   "day": 3,
+   "phase": "deload",
+   "sets": 6,
+   "reps": 16,
+   "tonnage": 1470,
+   "avgRPE": 5.2,
+   "avgTargetRPE": null,
+   "minutes": 240
   }
  ],
  "bodyweight": [
