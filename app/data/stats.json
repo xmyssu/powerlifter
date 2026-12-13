@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-12T15:30:09.575Z",
+ "generatedAt": "2026-12-13T10:39:58.503Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 83,
-  "sets": 727,
+  "sessions": 84,
+  "sets": 733,
   "missed": 3,
-  "reps": 4030,
-  "tonnage": 281303,
+  "reps": 4042,
+  "tonnage": 282803,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-12"
+  "lastDate": "2026-12-13"
  },
  "lifts": [
   {
@@ -270,6 +270,13 @@
      "deload": true,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-12-13",
+     "value": 150.6,
+     "deload": true,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -639,6 +646,13 @@
      "deload": true,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-12-13",
+     "value": 104.3,
+     "deload": true,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -868,6 +882,13 @@
      "deload": true,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-12-13",
+     "value": 179.6,
+     "deload": true,
+     "soft": false,
+     "submax": false
     }
    ]
   }
@@ -964,29 +985,34 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-12",
-  "label": "Deload · Day 4 · Technique",
+  "date": "2026-12-13",
+  "label": "Deload · Day 5 · Strength",
   "cycle": 1,
   "week": 4,
-  "day": 4,
+  "day": 5,
   "phase": "deload",
-  "sets": 4,
+  "sets": 6,
   "reps": 12,
-  "tonnage": 890,
-  "avgRPE": 4,
+  "tonnage": 1500,
+  "avgRPE": 7,
   "avgTargetRPE": null,
-  "minutes": 29,
+  "minutes": 62,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Deadlift",
-    "detail": "145×1@4, 145×1@4",
-    "topKg": 145
+    "exercise": "Low-Bar Back Squat",
+    "detail": "130×2@7, 130×2@7",
+    "topKg": 130
    },
    {
-    "exercise": "Close-Grip Bench Press",
-    "detail": "60×5@4, 60×5@4",
-    "topKg": 60
+    "exercise": "Bench Press",
+    "detail": "90×2@7, 90×2@7",
+    "topKg": 90
+   },
+   {
+    "exercise": "Deadlift",
+    "detail": "155×2@7, 155×2@7",
+    "topKg": 155
    }
   ],
   "prs": []
@@ -2153,6 +2179,20 @@
    "avgRPE": 4,
    "avgTargetRPE": null,
    "minutes": 29
+  },
+  {
+   "date": "2026-12-13",
+   "label": "Deload · Day 5 · Strength",
+   "cycle": 1,
+   "week": 4,
+   "day": 5,
+   "phase": "deload",
+   "sets": 6,
+   "reps": 12,
+   "tonnage": 1500,
+   "avgRPE": 7,
+   "avgTargetRPE": null,
+   "minutes": 62
   }
  ],
  "bodyweight": [
