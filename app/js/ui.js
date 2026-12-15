@@ -205,6 +205,34 @@ export function restoreSheet({ store, title = 'Restore from backup', warning = '
   });
 }
 
+/* ---- folded notices --------------------------------------------------- */
+
+/** Folds opened this visit, by key, so a redraw (a toggle, a logged set) does not shut them. */
+const openFolds = new Set();
+
+/**
+ * A notice folded to its title line: tap to read it.
+ *
+ * Today and the session screen are for training, and a stack of full-size
+ * notices above the work pushed the start button and the first set off the
+ * screen. Folded, each one still says what it is about in one line, at the top
+ * where it is seen, and costs one tap to read rather than a scroll to get past.
+ * `cls` is the card's own class (insight, banner, card), which it keeps.
+ */
+export function fold(key, cls, head, body) {
+  return `<details class="fold ${cls}" data-fold="${esc(key)}"${openFolds.has(key) ? ' open' : ''}>
+    <summary class="fold__head">${head}<span class="fold__chev">${icon('chevron')}</span></summary>
+    <div class="fold__body">${body}</div>
+  </details>`;
+}
+
+/** Remember which folds are open. Call from a view's mount. */
+export function wireFolds(root) {
+  for (const d of root.querySelectorAll('details[data-fold]')) {
+    d.ontoggle = () => { if (d.open) openFolds.add(d.dataset.fold); else openFolds.delete(d.dataset.fold); };
+  }
+}
+
 /* ---- render with focus preservation ---------------------------------- */
 
 /**

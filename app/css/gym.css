@@ -60,6 +60,27 @@
   color: var(--text-2); font-variant-numeric: tabular-nums;
 }
 
+/* One weight, one row: what it is and its caption on the left, the weight on
+   the right. Stacked it was three lines tall, and every line of it pushed the
+   sets further down. A range stays stacked: it needs the width. */
+.rx__box--row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center; column-gap: 12px; row-gap: 2px;
+}
+.rx__box--row .rx__k { grid-column: 1; grid-row: 1; }
+.rx__box--row .rx__sub { grid-column: 1; grid-row: 2; margin-top: 0; }
+.rx__box--row .rx__v { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+
+/* plates per side beside the picture of the bar */
+.platerow { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.platerow .plates { flex: 1 1 auto; min-width: 0; margin-top: 0; }
+.platerow .barviz { flex: 0 0 auto; margin: 0; }
+
+/* where a suggested weight comes from, one tap away */
+.whyfold { margin-bottom: 10px; font-size: .813rem; color: var(--text-2); }
+.whyfold .fold__head { gap: 6px; min-height: 28px; }
+.whyfold .fold__body { margin-top: 4px; font-size: .75rem; line-height: 1.5; color: var(--text-3); font-style: italic; }
+
 /* plate breakdown */
 .plates { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
 .plate {
@@ -257,6 +278,25 @@
 .insight__t { font-weight: 640; font-size: .938rem; margin-bottom: 3px; }
 .insight__b { font-size: .875rem; color: var(--text-2); line-height: 1.5; }
 .insight__cite { font-size: .719rem; color: var(--text-3); margin-top: 6px; font-style: italic; }
+
+/* ---- folded notices (ui.js fold) -------------------------------------- */
+details.fold { display: block; }
+.fold__head { display: flex; align-items: center; gap: 12px; list-style: none; cursor: pointer; }
+.fold__head::-webkit-details-marker { display: none; }
+.fold__head > b, .fold__head > span:not(.fold__chev):not(.insight__icon) { flex: 1 1 auto; min-width: 0; }
+.fold__head .insight__t { margin-bottom: 0; }
+.fold__head .insight__icon { margin-top: 0; display: grid; }
+.fold__chev { flex: 0 0 auto; display: grid; color: var(--text-3); }
+.fold__chev svg { width: 16px; height: 16px; transition: transform .18s; }
+.fold[open] > .fold__head .fold__chev svg { transform: rotate(90deg); }
+.fold__body { margin-top: 8px; }
+.insight.fold .fold__body { padding-left: 30px; }   /* under the title, past the icon */
+.card.fold > .fold__head .eyebrow { margin: 0; }
+
+/* Today's start button: in its place under the day's lifts, and docked above
+   the tab bar while that place is still below the bottom of the screen. */
+.startdock { position: sticky; z-index: 30; bottom: calc(var(--tabbar-h) + var(--safe-b) + 10px); }
+.startdock .btn { box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
 
 /* ---- charts ---------------------------------------------------------- */
 .chart { width: 100%; height: 172px; display: block; overflow: visible; }

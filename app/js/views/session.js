@@ -8,7 +8,7 @@
    from a timestamp so locking the phone cannot break it.
    ========================================================================== */
 
-import { html, raw, esc, icon, $, $$, toast, sheet, closeSheet, confirmSheet, fmtDuration, haptic, fmtDate } from '../ui.js';
+import { html, raw, esc, icon, $, $$, toast, sheet, closeSheet, confirmSheet, fmtDuration, haptic, fmtDate, fold, wireFolds } from '../ui.js';
 import { fmtLoadBare, plateBreakdown, roundToLoadable, loadStep, e1RM, fmtRPE, normalizeRPE, loadFor, parseNum, convertLoad,
          rpeFor, pctOf1RM, repsLeftWords, RPE_MIN, RPE_MAX } from '../rpe.js';
 import { resolveDay, completeSession, discardSession, slotHistory, lastComparable, lastLoadOf, liftRecord, chasesPR, schemeOf,
@@ -114,8 +114,7 @@ function view(ctx) {
 
     <div class="stack">
       ${raw(brief.notes.filter((n) => n.kind !== 'cycle').slice(0, 1).map((n) =>
-        `<div class="banner ${n.kind === 'deload' ? 'banner--good' : n.kind === 'technique' ? '' : ''}">
-          <b>${esc(n.title)}</b><br>${esc(n.text)}</div>`).join(''))}
+        fold(`ses:${n.kind}`, `banner ${n.kind === 'deload' ? 'banner--good' : ''}`, `<b>${esc(n.title)}</b>`, esc(n.text))).join(''))}
 
       ${raw(resolved.isMeet ? meetCard(st, ses) : '')}
 
@@ -240,17 +239,21 @@ function exerciseCard(entry, resolved, i, st, ses, goals = []) {
         <div class="ex__name">${esc(ex?.short || entry.slotKey)}</div>
         <div class="ex__target">${targetStr}</div>
       </div>
-      <div style="text-align:right;flex:0 0 auto">
+      ${isOpen ? '' : `<div style="text-align:right;flex:0 0 auto">
         <div class="mono" style="font-weight:700">${entry.plannedLoad ? fmtLoadBare(entry.plannedLoad) : '—'}</div>
         <div class="tiny dim">${esc(units)}</div>
-      </div>
+      </div>`}
     </button>
 
     ${isOpen ? `<div class="ex__body">
       ${rxStrip(entry, slot, st)}
       ${attemptMode ? rampStrip(slot, units) : historyStrip(st, ses, entry, slot, resolved)}
       ${nextIdx === 0 && !attemptMode ? warmupStrip(entry, st) : ''}
-      ${slot?.loadNote && nextIdx === 0 ? `<p class="cite" style="margin-bottom:10px">${esc(slot.loadNote)}</p>` : ''}
+      ${slot?.loadNote && nextIdx === 0
+        ? entry.suggestedLoad != null
+          ? fold(`why:${entry.slotKey}`, 'whyfold', `<span>Where ${esc(fmtLoadBare(entry.suggestedLoad))} comes from</span>`, esc(slot.loadNote))
+          : `<p class="cite" style="margin-bottom:10px">${esc(slot.loadNote)}</p>`
+        : ''}
       ${coarseNote(slot, st)}
       ${rpeCheckNote(slot, entry, units)}
       ${loadStepper(entry, st, { attempts: attemptMode, index: Math.max(0, nextIdx), platform: !!resolved.isMeet })}
@@ -291,7 +294,7 @@ function rxStrip(entry, slot, st) {
     if (entry.suggestedLoad != null) {
       const spb = plateBreakdown(entry.suggestedLoad, grid);
       return `<div class="rx">
-        <div class="rx__box rx__box--load">
+        <div class="rx__box rx__box--load rx__box--row">
           <span class="rx__k">Suggested</span>
           <span class="rx__v rx__v--hero">${esc(fmtLoadBare(entry.suggestedLoad))} <small>${esc(units)}</small></span>
           <span class="rx__sub">${esc([`${entry.targetSets}×${entry.targetReps ?? '—'}`, rpe, 'from your recent sets'].filter(Boolean).join(' · '))}</span>
@@ -326,7 +329,7 @@ function rxStrip(entry, slot, st) {
   ].filter(Boolean).join(' · ');
 
   return `<div class="rx">
-    <div class="rx__box rx__box--load">
+    <div class="rx__box rx__box--load${hero && !(range && !range.exact) ? ' rx__box--row' : ''}">
       <span class="rx__k">${range && !range.exact ? 'Aim for' : 'Target load'}</span>
       <span class="rx__v rx__v--hero">${hero ? `${hero} <small>${esc(units)}</small>` : '<small>work up by feel</small>'}</span>
       <span class="rx__sub">${esc(caption)}</span>
@@ -376,7 +379,7 @@ function plateStrip(pb, units) {
     </div></div>`;
   }
   if (pb.tooLight) return `<p class="cite" style="margin-bottom:10px">Lighter than the bar — use dumbbells or a machine and log the load you use. If this slot always loads that way, set its weight steps in Settings › Equipment.</p>`;
-  return `<div style="margin-bottom:12px">
+  return `<div class="platerow">
     <div class="plates">
       <span class="plates__label">Per side</span>
       ${pb.perSide.length
@@ -408,8 +411,11 @@ function barViz(pb) {
 
 /* ---- a lift's past ----------------------------------------------------- */
 
-/** How many recent sessions a lift card lists before folding the rest away. */
-const LOG_ROWS = 4;
+/** How many recent sessions a lift card lists before folding the rest away.
+ *  One: last time is the one the next set is weighed against, and every row
+ *  more pushed the sets further down the screen. The record, when older, is
+ *  still pinned under it, and the rest are one tap away. */
+const LOG_ROWS = 1;
 
 /**
  * Where a past session sat in the program, short enough for a row. A week
@@ -1514,6 +1520,7 @@ function showSummary(ctx, sessionId, notes) {
 /* ---- mount ----------------------------------------------------------- */
 
 function mount(root, ctx) {
+  wireFolds(root);
   $$('[data-home]', root).forEach((b) => b.onclick = () => ctx.go('today'));
   $$('[data-ask]', root).forEach((b) => b.onclick = () => ctx.go('ask', { from: 'session' }));
   $$('[data-expand]', root).forEach((b) => b.onclick = () => {

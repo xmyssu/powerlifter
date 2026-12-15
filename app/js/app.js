@@ -28,7 +28,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.14.1';
+const APP_VERSION = '1.15.0';
 
 /* ---- routing ---------------------------------------------------------- */
 
@@ -118,7 +118,8 @@ function themeFor(st) {
 
 /* ---- lifecycle -------------------------------------------------------- */
 
-window.addEventListener('hashchange', draw);
+// A move to another page is also the moment a downloaded update is taken up.
+window.addEventListener('hashchange', () => { if (!applyUpdate()) draw(); });
 store.subscribe(() => {
   // Views re-render themselves after their own mutations; this catches
   // changes made from anywhere else (imports, resets, other tabs).
@@ -193,19 +194,78 @@ draw();
 
 /* ---- service worker --------------------------------------------------- */
 
+// A new version installs in the background and takes over at once (sw.js:
+// skipWaiting + claim), but this page is still running the code it opened
+// with. Rather than asking for a reopen, the page reloads itself onto the new
+// code at the first moment it costs nothing: straight away if it has not been
+// touched since it was opened or brought back, otherwise on the next move to
+// another page or the next time it goes to the background. Never while a box
+// is being typed in or a sheet is open: a typed load is saved when the box is
+// left, not before. Logged sets are saved the moment they are logged and the
+// rest timer keeps its start time in storage, so a reload loses neither.
+const UPDATED_FLAG = 'plv2:updated';
+let updateReady = false;
+let touched = false;
+let reloading = false;
+let registration = null;
+let lastUpdateCheck = 0;
+
+function safeToReload() {
+  const a = document.activeElement;
+  const typing = !!a && (a.matches('input, textarea, select') || a.isContentEditable);
+  return !typing && !document.querySelector('.sheet');
+}
+
+/** Reload onto the downloaded version if there is one and now is safe. True if it did. */
+function applyUpdate() {
+  if (!updateReady || reloading || !safeToReload()) return false;
+  reloading = true;
+  try { sessionStorage.setItem(UPDATED_FLAG, '1'); } catch (e) { /* the note after is a bonus */ }
+  location.reload();
+  return true;
+}
+
+/** Ask for a newer sw.js. A phone keeps the app open in the background for days, and
+ *  the browser only checks by itself when the app is launched from cold. */
+function checkForUpdate() {
+  if (!registration || Date.now() - lastUpdateCheck < 60_000) return;
+  lastUpdateCheck = Date.now();
+  registration.update().catch(() => { /* offline: next time */ });
+}
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  // The very first install also takes control (claim); only a worker replacing
+  // one that was already running brings new code.
+  let hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) { hadController = true; return; }
+    updateReady = true;
+    if (!touched) applyUpdate();
+  });
+
+  addEventListener('pointerdown', () => { touched = true; }, { capture: true, passive: true });
+  addEventListener('keydown', () => { touched = true; }, { capture: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { applyUpdate(); return; }
+    touched = false;
+    if (updateReady) applyUpdate();
+    else checkForUpdate();
+  });
+
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').then((reg) => {
-      reg.addEventListener('updatefound', () => {
-        const sw = reg.installing;
-        sw?.addEventListener('statechange', () => {
-          if (sw.state === 'installed' && navigator.serviceWorker.controller) {
-            toast('Update downloaded — reopen the app to use it.', '', 5000);
-          }
-        });
-      });
+      registration = reg;
+      lastUpdateCheck = Date.now();   // registering checks once by itself
     }).catch(() => { /* offline support is a bonus, not a requirement */ });
   });
 }
+
+// Say so once after a self-reload, so a changed screen is not a mystery.
+try {
+  if (sessionStorage.getItem(UPDATED_FLAG)) {
+    sessionStorage.removeItem(UPDATED_FLAG);
+    toast(`Updated to version ${APP_VERSION}.`, 'good', 3000);
+  }
+} catch (e) { /* no sessionStorage, no note */ }
 
 export { APP_VERSION };

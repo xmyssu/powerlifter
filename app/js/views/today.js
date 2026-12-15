@@ -2,7 +2,7 @@
    views/today.js — the home screen: what you are doing today, and why
    ========================================================================== */
 
-import { html, raw, esc, icon, $, $$, toast, sheet, closeSheet, fmtDate, relDays, confirmSheet } from '../ui.js';
+import { html, raw, esc, icon, $, $$, toast, sheet, closeSheet, fmtDate, relDays, confirmSheet, fold, wireFolds } from '../ui.js';
 import { fmtLoadBare, plateBreakdown, fmtRPE } from '../rpe.js';
 import { resolveDay, startSession, templateOf, resolveAssessment, cyclePlan, loadingWeeks, resolveTestDay,
          attemptsFor, discardSession, exitPeak, loadOptsForSlot, resolvePeakPrompt, startPeakNow,
@@ -75,18 +75,20 @@ function view(ctx) {
         ${raw(resolved.why ? `<div class="day-head__why">${esc(resolved.why)}</div>` : '')}
       </div>
 
-      ${raw(resolved.isIntro ? `<div class="banner banner--good"><b>Intro week: fewer sets, normal weights</b><br>The first week back after the meet runs two-thirds of the written sets. The weights are the block's real ones, so this is not a light week: the volume comes off, not the load. The full block starts next week.</div>` : '')}
+      ${raw(resolved.isIntro ? fold('day:intro', 'banner banner--good', '<b>Intro week: fewer sets, normal weights</b>', `The first week back after the meet runs two-thirds of the written sets. The weights are the block's real ones, so this is not a light week: the volume comes off, not the load. The full block starts next week.`) : '')}
 
       ${raw(brief.notes.filter((n) => n.kind === 'deload' || n.kind === 'painWeek' || n.kind === 'cycle').map((n) =>
-        `<div class="banner ${n.kind === 'deload' ? 'banner--good' : n.kind === 'painWeek' ? 'banner--warn' : ''}"><b>${esc(n.title)}</b><br>${esc(n.text)}</div>`).join(''))}
+        fold(`day:${n.kind}`, `banner ${n.kind === 'deload' ? 'banner--good' : n.kind === 'painWeek' ? 'banner--warn' : ''}`, `<b>${esc(n.title)}</b>`, esc(n.text))).join(''))}
 
       <div class="stack-sm">
         ${raw(resolved.slots.map((s, i) => slotRow(s, i, units, st)).join(''))}
       </div>
 
-      <button class="btn ${resolved.peakKind === 'meet' ? 'btn--good' : 'btn--primary'} btn--lg btn--block" data-start>
-        ${raw(icon(resolved.peakKind === 'meet' ? 'trophy' : 'play'))} ${esc(active ? 'Resume session' : resolved.peakKind === 'meet' ? 'Start the meet' : 'Start session')}
-      </button>
+      <div class="startdock">
+        <button class="btn ${resolved.peakKind === 'meet' ? 'btn--good' : 'btn--primary'} btn--lg btn--block" data-start>
+          ${raw(icon(resolved.peakKind === 'meet' ? 'trophy' : 'play'))} ${esc(active ? 'Resume session' : resolved.peakKind === 'meet' ? 'Start the meet' : 'Start session')}
+        </button>
+      </div>
 
       ${raw(warmupCard(resolved, st))}
 
@@ -140,14 +142,9 @@ function restCard(st, resolved) {
   const r = restAdvice(st, resolved);
   if (!r) return '';
   const cls = r.level === 'bad' ? 'bad' : 'warn';
-  return `<div class="insight insight--${cls}">
-    <div class="insight__icon">${icon(r.level === 'bad' ? 'warn' : 'rest')}</div>
-    <div class="grow">
-      <div class="insight__t">${esc(r.title)}</div>
-      <div class="insight__b">${esc(r.text)}</div>
-      ${r.cite ? `<div class="insight__cite">${esc(r.cite)}</div>` : ''}
-    </div>
-  </div>`;
+  return fold('rest', `insight insight--${cls}`,
+    `<span class="insight__icon">${icon(r.level === 'bad' ? 'warn' : 'rest')}</span><span class="insight__t">${esc(r.title)}</span>`,
+    `<div class="insight__b">${esc(r.text)}</div>${r.cite ? `<div class="insight__cite">${esc(r.cite)}</div>` : ''}`);
 }
 
 /** What kind of week this is, in the words the lifter is living in. */
@@ -190,18 +187,22 @@ function milestoneCard(st, rows, promo) {
   const names = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift' };
   const listed = ready.map((n) => `${names[n.lift]} ${n.label}`).join(', ');
 
-  return `<div class="card ${promote ? 'card--accent' : ''}">
-    <div class="eyebrow" style="margin-bottom:8px${promote ? ';color:var(--accent)' : ''}">
-      ${promote ? `${ready.length} milestone${ready.length === 1 ? '' : 's'} in range` : 'Milestones'}
-    </div>
-    ${body}
+  const inner = `${body}
     <p class="cite" style="margin-top:10px">${promote
       ? esc(`${listed} — your estimate says ${ready.length === 1 ? 'it is' : 'they are'} there, and today is a good day to find out. A test day is the only way to know.`)
       : promo?.detail
         ? esc(promo.detail)
         : 'Distances are from your estimated max; the weeks assume your current rate holds.'}</p>
     ${promote ? `<button class="btn btn--primary btn--block" style="margin-top:12px" data-test>${icon('trophy')} Test day — go and get it</button>
-    <button class="btn btn--bare btn--block" style="margin-top:6px" data-snooze>Not now — stop asking for ${TEST_PROMPT_QUIET_DAYS} days</button>` : ''}
+    <button class="btn btn--bare btn--block" style="margin-top:6px" data-snooze>Not now — stop asking for ${TEST_PROMPT_QUIET_DAYS} days</button>` : ''}`;
+  // Up top it is one line saying how many are in range, and opens to the rest.
+  if (promote) {
+    return fold('milestones', 'card card--accent',
+      `<span class="eyebrow" style="color:var(--accent)">${ready.length} milestone${ready.length === 1 ? '' : 's'} in range</span>`, inner);
+  }
+  return `<div class="card">
+    <div class="eyebrow" style="margin-bottom:8px">Milestones</div>
+    ${inner}
   </div>`;
 }
 
@@ -335,6 +336,13 @@ function header(st, tpl) {
 function insightCard(i) {
   const kindClass = { graduate: 'good', stall: 'warn', deloadDue: 'warn', layoff: 'info', meet: 'accent' }[i.kind] || 'accent';
   const ico = { graduate: 'trophy', stall: 'warn', deloadDue: 'rest', layoff: 'info', meet: 'bolt' }[i.kind] || 'info';
+  // A notice with nothing to decide folds to its title; one that carries a
+  // decision (switch block, start the light week) stays open with its button.
+  if (!i.action && !i.endLightWeek) {
+    return fold(`insight:${i.kind}:${i.title}`, `insight insight--${kindClass}`,
+      `<span class="insight__icon">${icon(ico)}</span><span class="insight__t">${esc(i.title)}</span>`,
+      `<div class="insight__b">${esc(i.text)}</div>`);
+  }
   return `<div class="insight insight--${kindClass}">
     <div class="insight__icon">${icon(ico)}</div>
     <div class="grow">
@@ -750,6 +758,7 @@ function openPlan(ctx) {
 
 function mount(root, ctx) {
   const st = ctx.state;
+  wireFolds(root);
 
   $$('[data-start]', root).forEach((b) => b.onclick = () => {
     const active = st.sessions.find((s) => s.id === st.activeSessionId && s.status === 'active');
