@@ -157,7 +157,6 @@ function view(ctx) {
         <div class="swatches">
           ${raw(themeTiles(p.theme))}
         </div>
-        <p class="cite">Tap one to try it — it changes straight away. Match phone uses Ember when your phone is in dark mode and Paper in light mode.</p>
       </div>
 
       <div class="stack-sm">
