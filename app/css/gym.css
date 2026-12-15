@@ -28,7 +28,7 @@
   display: grid; place-items: center; font-size: .75rem; font-weight: 700;
   margin-top: 1px;
 }
-.ex--active .ex__num { background: var(--accent); color: #fff; }
+.ex--active .ex__num { background: var(--accent); color: var(--on-accent); }
 .ex--done .ex__num { background: var(--good-wash); color: var(--good); }
 .ex__name { font-weight: 640; font-size: 1.0rem; letter-spacing: -.01em; }
 .ex__role { font-size: .688rem; color: var(--text-3); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; }
@@ -169,7 +169,7 @@
 }
 .set__tick svg { width: 20px; height: 20px; stroke-width: 2.6; }
 .set--done .set__tick { background: var(--good); border-color: var(--good); color: #06210f; }
-.set--next .set__tick { background: var(--accent); border-color: var(--accent); color: #fff; }
+.set--next .set__tick { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 /* A missed attempt reads as logged — it happened — but never as completed. */
 .set--failed { background: var(--bad-wash); border-color: color-mix(in srgb, var(--bad) 42%, transparent); }
@@ -197,8 +197,8 @@
 }
 .rpebtn b { font-size: 1.125rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .rpebtn span { font-size: .625rem; color: var(--text-3); font-weight: 600; }
-.rpebtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.rpebtn[aria-pressed="true"] span { color: rgba(255,255,255,.8); }
+.rpebtn[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.rpebtn[aria-pressed="true"] span { color: var(--on-accent); opacity: .8; }
 .rpebtn--target { border-color: var(--accent); }
 .rpe-scale { font-size: .813rem; color: var(--text-2); line-height: 1.5; }
 
@@ -255,7 +255,7 @@
   flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
   border: 2px solid var(--line); display: grid; place-items: center;
 }
-.pick[aria-pressed="true"] .pick__mark { border-color: var(--accent); background: var(--accent); color: #fff; }
+.pick[aria-pressed="true"] .pick__mark { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .pick[aria-pressed="true"] .pick__mark svg { width: 13px; height: 13px; stroke-width: 3.4; }
 .pick[aria-pressed="false"] .pick__mark svg { display: none; }
 

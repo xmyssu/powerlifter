@@ -18,7 +18,9 @@ img, svg { display: block; max-width: 100%; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---- tokens ---- */
-:root {
+/* Ember: the default dark theme. Every theme below sets the same names, and
+   [data-swatch] gives a Settings preview tile its theme's colours. */
+:root, [data-swatch="dark"] {
   --bg:        #0b0b0c;
   --surface:   #141416;
   --surface-2: #1d1d20;
@@ -33,6 +35,7 @@ img, svg { display: block; max-width: 100%; }
   --accent:      #ff5a1f;
   --accent-dim:  #c9430f;
   --accent-wash: rgba(255, 90, 31, 0.14);
+  --on-accent:   #fff;          /* text and ticks on an accent fill */
 
   --good:      #3ddc84;
   --good-wash: rgba(61, 220, 132, 0.14);
@@ -60,7 +63,10 @@ img, svg { display: block; max-width: 100%; }
   --tabbar-h: 60px;
 }
 
-:root[data-theme="light"] {
+/* Paper: the default light theme, and the base of the other light ones. */
+:root[data-theme="light"], [data-swatch="light"],
+:root[data-theme="sunlight"], [data-swatch="sunlight"],
+:root[data-theme="mint"], [data-swatch="mint"] {
   --bg:        #f4f2ee;
   --surface:   #ffffff;
   --surface-2: #f0ede7;
@@ -75,6 +81,7 @@ img, svg { display: block; max-width: 100%; }
   --accent:      #d8410a;
   --accent-dim:  #a83208;
   --accent-wash: rgba(216, 65, 10, 0.10);
+  --on-accent:   #fff;
 
   --good:      #12833f;
   --good-wash: rgba(18, 131, 63, 0.10);
@@ -86,6 +93,116 @@ img, svg { display: block; max-width: 100%; }
   --info-wash: rgba(22, 104, 196, 0.10);
 
   --shadow: 0 1px 3px rgba(20,18,14,.10), 0 8px 24px rgba(20,18,14,.08);
+}
+
+/* Iron: true black, white accent. Easiest on an OLED battery, no colour to it. */
+:root[data-theme="iron"], [data-swatch="iron"] {
+  --bg:        #000000;
+  --surface:   #0d0d0d;
+  --surface-2: #171717;
+  --surface-3: #222222;
+  --line:      #2c2c2c;
+  --line-soft: #1a1a1a;
+  --text:      #f5f5f5;
+  --text-2:    #a3a3a3;
+  --text-3:    #6b6b6b;
+  --accent:      #f5f5f5;
+  --accent-dim:  #cfcfcf;
+  --accent-wash: rgba(245, 245, 245, 0.10);
+  --on-accent:   #000;
+}
+
+/* Midnight: navy, electric blue. Info moves to violet so it is not the accent. */
+:root[data-theme="midnight"], [data-swatch="midnight"] {
+  --bg:        #070b14;
+  --surface:   #0e1422;
+  --surface-2: #151d2e;
+  --surface-3: #1d273b;
+  --line:      #26324a;
+  --line-soft: #182134;
+  --text:      #e8eef9;
+  --text-2:    #9aa7bd;
+  --text-3:    #64718a;
+  --accent:      #4f8cff;
+  --accent-dim:  #3366cc;
+  --accent-wash: rgba(79, 140, 255, 0.16);
+  --on-accent:   #fff;
+  --info:      #a78bfa;
+  --info-wash: rgba(167, 139, 250, 0.14);
+}
+
+/* Forest: green-black, lime. Good moves to teal so it is not the accent. */
+:root[data-theme="forest"], [data-swatch="forest"] {
+  --bg:        #070d0a;
+  --surface:   #0d1611;
+  --surface-2: #142019;
+  --surface-3: #1b2a21;
+  --line:      #24382c;
+  --line-soft: #17241c;
+  --text:      #e9f2ec;
+  --text-2:    #9db3a5;
+  --text-3:    #66796d;
+  --accent:      #b8f53d;
+  --accent-dim:  #8cc21f;
+  --accent-wash: rgba(184, 245, 61, 0.13);
+  --on-accent:   #0f1a05;
+  --good:      #2dd4bf;
+  --good-wash: rgba(45, 212, 191, 0.14);
+}
+
+/* Plum: dark purple, pink. Bad moves to red-orange so it is not the accent. */
+:root[data-theme="plum"], [data-swatch="plum"] {
+  --bg:        #0d0911;
+  --surface:   #161019;
+  --surface-2: #1f1724;
+  --surface-3: #291f30;
+  --line:      #35293d;
+  --line-soft: #221a28;
+  --text:      #f3ecf6;
+  --text-2:    #b3a4bb;
+  --text-3:    #786a80;
+  --accent:      #ff4fa0;
+  --accent-dim:  #d63a83;
+  --accent-wash: rgba(255, 79, 160, 0.15);
+  --on-accent:   #fff;
+  --bad:       #ff6a3d;
+  --bad-wash:  rgba(255, 106, 61, 0.14);
+}
+
+/* Sunlight: white and black with strong blue, for a bright gym or a window. */
+:root[data-theme="sunlight"], [data-swatch="sunlight"] {
+  --bg:        #ffffff;
+  --surface:   #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e2e6ec;
+  --line:      #b9c0cb;
+  --line-soft: #d9dee5;
+  --text:      #000000;
+  --text-2:    #2f3540;
+  --text-3:    #5b6370;
+  --accent:      #0047e0;
+  --accent-dim:  #0036ad;
+  --accent-wash: rgba(0, 71, 224, 0.09);
+  --info:      #6b21a8;
+  --info-wash: rgba(107, 33, 168, 0.09);
+}
+
+/* Mint: pale green-grey, deep teal. */
+:root[data-theme="mint"], [data-swatch="mint"] {
+  --bg:        #eef5f2;
+  --surface:   #ffffff;
+  --surface-2: #e5efeb;
+  --surface-3: #d5e3dd;
+  --line:      #c3d6ce;
+  --line-soft: #dbe8e2;
+  --text:      #0f1f1a;
+  --text-2:    #46594f;
+  --text-3:    #7a8c84;
+  --accent:      #0b7a6c;
+  --accent-dim:  #085c52;
+  --accent-wash: rgba(11, 122, 108, 0.10);
+  --good:      #4d7c0f;
+  --good-wash: rgba(77, 124, 15, 0.10);
 }
 
 /* ---- base ---- */
@@ -194,8 +311,7 @@ h3 { font-size: 1.05rem; }
   user-select: none;
 }
 .btn:active { transform: scale(.985); filter: brightness(1.12); }
-.btn--primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-:root[data-theme="light"] .btn--primary { color: #fff; }
+.btn--primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn--ghost { background: transparent; border-color: var(--line); }
 .btn--bare { background: transparent; border-color: transparent; padding: 0 10px; }
 .btn--danger { background: var(--bad-wash); border-color: var(--bad); color: var(--bad); }
@@ -249,6 +365,34 @@ textarea.input { min-height: 88px; padding: 12px 14px; line-height: 1.5; resize:
 }
 .seg__btn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); box-shadow: var(--shadow); }
 .seg--lg .seg__btn { min-height: var(--tap); }
+
+/* ---- theme picker (settings): each tile in its own theme's colours ---- */
+.swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.swatch {
+  display: flex; flex-direction: column; gap: 6px; min-height: 92px;
+  padding: 10px; border-radius: var(--r); text-align: left;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+}
+.swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.swatch__card {
+  display: flex; align-items: center; gap: 6px; padding: 6px;
+  border-radius: 6px; background: var(--surface); border: 1px solid var(--line-soft);
+}
+.swatch__dot { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 4px; background: var(--accent); }
+.swatch__lines { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.swatch__lines i { display: block; height: 3px; border-radius: 2px; background: var(--text-3); }
+.swatch__lines i:first-child { width: 80%; background: var(--text); }
+.swatch__bar { height: 10px; border-radius: 4px; background: var(--accent); }
+.swatch__name { margin-top: auto; font-size: .75rem; font-weight: 650; }
+.swatch[aria-pressed="true"] .swatch__name { color: var(--accent); }
+.swatch--split {
+  display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr auto;
+  gap: 0; padding: 0; overflow: hidden; background: var(--surface-2);
+}
+.swatch__half { display: flex; flex-direction: column; gap: 6px; padding: 10px 5px 6px; background: var(--bg); }
+.swatch__half:first-child { padding-left: 8px; }
+.swatch__half:nth-child(2) { padding-right: 8px; }
+.swatch--split .swatch__name { grid-column: 1 / -1; padding: 6px 10px 8px; }
 
 /* stepper: [-] value [+] — the main in-gym load adjuster */
 .stepper { display: flex; align-items: stretch; gap: 8px; }

@@ -3,7 +3,7 @@
    ========================================================================== */
 
 import * as store from './store.js';
-import { $, icon, render, toast, esc } from './ui.js';
+import { $, icon, render, toast, esc, THEMES } from './ui.js';
 import * as timer from './timer.js';
 import * as sync from './sync.js';
 import { reviewStalls, syncSuggestedLoads } from './program.js';
@@ -28,7 +28,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.15.0';
+const APP_VERSION = '1.16.0';
 
 /* ---- routing ---------------------------------------------------------- */
 
@@ -76,7 +76,7 @@ function draw() {
   const view = VIEWS[name];
   current = name;
 
-  document.documentElement.dataset.theme = themeFor(st);
+  applyTheme(themeFor(st));
   document.body.dataset.view = name;
   document.body.dataset.keepAwake = st.settings.keepAwake && name === 'session' ? 'on' : 'off';
 
@@ -112,8 +112,20 @@ function drawTabs(activeName, st) {
 
 function themeFor(st) {
   const pref = st.profile.theme;
-  if (pref === 'light' || pref === 'dark') return pref;
+  if (THEMES.some((t) => t.id === pref)) return pref;
   return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
+let appliedTheme = null;
+/** Set the theme, and the colour the phone paints its own bars and form controls in to match. */
+function applyTheme(id) {
+  if (id === appliedTheme) return;
+  appliedTheme = id;
+  const root = document.documentElement;
+  root.dataset.theme = id;
+  root.style.colorScheme = THEMES.find((t) => t.id === id)?.light ? 'light' : 'dark';
+  const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+  if (bg) for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.setAttribute('content', bg);
 }
 
 /* ---- lifecycle -------------------------------------------------------- */

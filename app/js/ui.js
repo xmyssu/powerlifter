@@ -205,6 +205,25 @@ export function restoreSheet({ store, title = 'Restore from backup', warning = '
   });
 }
 
+/* ---- themes ----------------------------------------------------------- */
+
+/**
+ * The colour themes, in the order Settings shows them. `id` is what
+ * profile.theme stores and what <html data-theme> carries; the colours are in
+ * app.css. 'dark' and 'light' keep their old ids so a saved choice still holds.
+ * 'auto' (not listed) follows the phone: Ember at night, Paper by day.
+ */
+export const THEMES = [
+  { id: 'dark',     name: 'Ember',    light: false },
+  { id: 'iron',     name: 'Iron',     light: false },
+  { id: 'midnight', name: 'Midnight', light: false },
+  { id: 'forest',   name: 'Forest',   light: false },
+  { id: 'plum',     name: 'Plum',     light: false },
+  { id: 'light',    name: 'Paper',    light: true },
+  { id: 'sunlight', name: 'Sunlight', light: true },
+  { id: 'mint',     name: 'Mint',     light: true },
+];
+
 /* ---- folded notices --------------------------------------------------- */
 
 /** Folds opened this visit, by key, so a redraw (a toggle, a logged set) does not shut them. */

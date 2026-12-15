@@ -2,7 +2,7 @@
    views/settings.js — equipment, program, backup
    ========================================================================== */
 
-import { html, raw, esc, icon, $, $$, sheet, toast, confirmSheet, fmtDate, restoreSheet } from '../ui.js';
+import { html, raw, esc, icon, $, $$, sheet, toast, confirmSheet, fmtDate, restoreSheet, THEMES } from '../ui.js';
 import { PLATE_PRESETS, fmtLoadBare, plateLabel, minIncrement, isLadder, e1RM, normalizeRPE, parseNum } from '../rpe.js';
 import { templateOf, switchProgram, volumeAudit, convertUnits, workingMaxDetail, maxDraftFor, applyMaxUpdate,
          slotFor, tradeOptions } from '../program.js';
@@ -153,10 +153,11 @@ function view(ctx) {
       </div>
 
       <div class="stack-sm">
-        <div class="eyebrow">Appearance</div>
-        <div class="seg seg--lg">
-          ${raw(['auto', 'dark', 'light'].map((t) => `<button class="seg__btn" data-theme="${t}" aria-pressed="${p.theme === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join(''))}
+        <div class="eyebrow">Theme</div>
+        <div class="swatches">
+          ${raw(themeTiles(p.theme))}
         </div>
+        <p class="cite">Tap one to try it — it changes straight away. Match phone uses Ember when your phone is in dark mode and Paper in light mode.</p>
       </div>
 
       <div class="stack-sm">
@@ -198,13 +199,27 @@ function view(ctx) {
 
 const allPlates = (units) => (units === 'kg' ? [25, 20, 15, 10, 5, 2.5, 1.25, 0.5] : [45, 35, 25, 10, 5, 2.5, 1.25]);
 
+/** One tile per theme, each drawn in its own colours (app.css [data-swatch]). */
+function themeTiles(current) {
+  const mini = () => `<span class="swatch__card"><span class="swatch__dot"></span><span class="swatch__lines"><i></i><i></i></span></span><span class="swatch__bar"></span>`;
+  const auto = `<button class="swatch swatch--split" data-theme="auto" aria-pressed="${!THEMES.some((t) => t.id === current)}">
+      <span class="swatch__half" data-swatch="dark">${mini()}</span>
+      <span class="swatch__half" data-swatch="light">${mini()}</span>
+      <span class="swatch__name">Match phone</span>
+    </button>`;
+  return auto + THEMES.map((t) => `<button class="swatch" data-theme="${esc(t.id)}" data-swatch="${esc(t.id)}" aria-pressed="${t.id === current}">
+      ${mini()}
+      <span class="swatch__name">${esc(t.name)}</span>
+    </button>`).join('');
+}
+
 function toggle(key, label, hint, st) {
   const on = !!st.settings[key];
   return `<div class="kv" style="align-items:center">
     <span class="kv__k grow">${esc(label)}${hint ? `<div class="tiny dim" style="margin-top:2px">${esc(hint)}</div>` : ''}</span>
     <button class="seg" data-toggle="${key}" style="padding:3px;flex:0 0 auto" aria-pressed="${on}">
       <span class="seg__btn" style="min-height:30px;padding:0 12px;${on ? '' : 'background:var(--surface-3);color:var(--text)'}">Off</span>
-      <span class="seg__btn" style="min-height:30px;padding:0 12px;${on ? 'background:var(--accent);color:#fff' : ''}">On</span>
+      <span class="seg__btn" style="min-height:30px;padding:0 12px;${on ? 'background:var(--accent);color:var(--on-accent)' : ''}">On</span>
     </button>
   </div>`;
 }
