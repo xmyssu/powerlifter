@@ -594,16 +594,24 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     }
 
     const ses = startSession(st, cur);
+    const suggested = new Map(resolveDay(st, cur).slots.map((x) => [x.slotKey, x.suggestedLoad ?? null]));
     for (const e of ses.entries) {
       // Every set the app pre-fills from a prescription must be loadable before
       // it is ever edited. A slot with no prescription pre-fills last time's
       // weight instead, which is whatever the lifter logged — a dumbbell, a
       // machine's pin — so it must be exactly that, and never a prescription.
+      // The one exception is a barbell variation's suggested weight
+      // (`variationSuggestion`), which is worked out on the plates and so has to
+      // be loadable, and is still never written down as a prescription.
       const logged = new Set(exerciseHistory(st, e.exerciseId).flatMap((h) => h.sets.map((x) => x.load)));
+      const sug = suggested.get(e.slotKey);
       for (const set of e.sets) {
         if (set.load == null) continue;
         if (e.prescribedLoad != null) {
           eq(roundToLoadable(set.load, gym), set.load, `pre-filled set loads are loadable (${tag})`);
+        } else if (sug != null) {
+          eq(set.load, sug, `a variation is pre-filled with its suggested weight (${tag})`);
+          eq(roundToLoadable(set.load, gym), set.load, `and that weight is loadable (${tag})`);
         } else {
           ok(logged.has(set.load), `an unprescribed set is pre-filled with a weight logged on it before (${tag})`, `${set.load}`);
         }

@@ -423,6 +423,11 @@ function slotRow(s, i, units, st) {
         ${load
           ? `<div class="mono" style="font-size:${showRange ? '1.05' : '1.25'}rem;font-weight:700;letter-spacing:-.02em;white-space:nowrap">${showRange ? `${fmtLoadBare(range.low)}–${fmtLoadBare(range.high)}` : fmtLoadBare(load)}</div>
              <div class="tiny dim">${esc(units)}${!showRange && pb && !pb.ok ? ' ≈' : ''}</div>`
+          : s.suggestedLoad != null
+            // Worked out from the lifter's own sets on a barbell variation
+            // (`variationSuggestion`): a target, labelled as a suggestion.
+            ? `<div class="mono" style="font-size:1.25rem;font-weight:700;letter-spacing:-.02em;white-space:nowrap">${fmtLoadBare(s.suggestedLoad)}</div>
+               <div class="tiny dim">${esc(units)} · suggested</div>`
           : s.lastLoad != null
             // No prescription here, only a memory: shown quieter than a target.
             ? `<div class="mono dim" style="font-size:1.05rem;font-weight:600;white-space:nowrap">${fmtLoadBare(s.lastLoad)}</div>
@@ -875,7 +880,7 @@ function mount(root, ctx) {
   $$('[data-graduate]', root).forEach((b) => b.onclick = async () => {
     const yes = await confirmSheet({
       title: 'Move to the advanced program?',
-      message: 'This starts a fresh accumulation block — six days a week, RPE ranges instead of first-set targets. Your history and maxes are kept. You can switch back in Settings.',
+      message: 'This starts a fresh accumulation block — six days a week, an RPE to hit on every set instead of only the first. Your history and maxes are kept. You can switch back in Settings.',
       confirmLabel: 'Start accumulation block',
     });
     if (!yes) return;

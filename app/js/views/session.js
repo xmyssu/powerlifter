@@ -284,6 +284,20 @@ function rxStrip(entry, slot, st) {
   if (slot && !slot.timed && slot.plannedLoad == null && entry.prescribedLoad == null && !isCompetitionSlot(slot.slot)) {
     const rpe = entry.targetRPE != null ? `RPE ${fmtRPE(entry.targetRPE)}`
       : entry.rpeRange ? `RPE ${entry.rpeRange[0]}–${entry.rpeRange[1]}` : null;
+    // A barbell variation with a past gets a weight worked out from it
+    // (`variationSuggestion`): it leads, the way a competition lift's does, and
+    // says where it came from instead of claiming to be a prescription.
+    if (slot.suggestedLoad != null) {
+      const spb = plateBreakdown(slot.suggestedLoad, grid);
+      return `<div class="rx">
+        <div class="rx__box rx__box--load">
+          <span class="rx__k">Suggested</span>
+          <span class="rx__v rx__v--hero">${esc(fmtLoadBare(slot.suggestedLoad))} <small>${esc(units)}</small></span>
+          <span class="rx__sub">${esc([`${entry.targetSets}×${entry.targetReps ?? '—'}`, rpe, 'from your recent sets'].filter(Boolean).join(' · '))}</span>
+        </div>
+      </div>
+      ${spb && !spb.ladder && !spb.tooLight ? plateStrip(spb, units) : ''}`;
+    }
     // The exercise on the card, which a swap for this session may have changed.
     const prev = lastComparable(st, entry.slotKey, { reps: entry.targetReps, excludeSessionId: st.activeSessionId, exerciseId: entry.exerciseId });
     return `<div class="rx">

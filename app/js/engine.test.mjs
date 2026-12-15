@@ -530,7 +530,30 @@ const accD5 = resolveDay(st, { cycle: 1, week: 1, day: 5 });
 const accSq = accD5.slots.find((s) => s.slotKey === 'a5_squat');
 eq(accSq.reps, 5, 'accumulation D5 squat week 1 = 5 reps');
 near(accSq.pct, 82.5, 'accumulation D5 squat week 1 = 82.5%');
-eq(String(accSq.rpeRange), '7,9', 'accumulation D5 uses an RPE range of 7-9');
+// The book prints 7-9; the card asks for one number, the middle of it.
+eq(accSq.targetRPE, 8, 'accumulation D5 asks for RPE 8, the middle of the book\'s 7-9');
+eq(accSq.rpeRange, null, 'and no range');
+{
+  // No card in either block, in any week or the deload, shows a range.
+  const blocks = ['advanced-pl-accumulation', 'advanced-pl-intensification'];
+  const want = { volume: 7, technique: 6, strength: 8, primer: 5 };
+  for (const templateId of blocks) {
+    store.update((s) => { s.program = buildProgram({ templateId }); });
+    const tpl = templateOf(store.getState().program);
+    for (const week of [1, 2, 3]) {
+      for (const d of tpl.days) {
+        for (const x of resolveDay(store.getState(), { week, day: d.n }).slots) {
+          eq(x.rpeRange, null, `${templateId} W${week} ${x.slotKey}: no range on the card`);
+          // The day's window is the competition lifts'; every other slot is written at 6-8.
+          const rpe = x.role === 'main' ? want[d.role] : 7;
+          if (!x.timed) eq(x.targetRPE, rpe, `${templateId} W${week} ${x.slotKey}: one RPE, ${rpe}`);
+        }
+      }
+    }
+  }
+  store.update((s) => { s.program = buildProgram({ templateId: 'advanced-pl-accumulation' }); });
+  st = store.getState();
+}
 const accSqW3 = resolveDay(st, { week: 3, day: 5 }).slots.find((s) => s.slotKey === 'a5_squat');
 eq(accSqW3.reps, 3, 'week 3 drops to 3 reps');
 near(accSqW3.pct, 87.5, 'week 3 rises to 87.5%');
@@ -542,13 +565,21 @@ near(intD5.slots[0].pct, 90, 'intensification D5 week 3 = 90%');
 const intD3 = resolveDay(store.getState(), { week: 1, day: 3 });
 eq(intD3.slots.find((s) => s.slotKey === 'i3_bench').sets, 4, 'intensification D3 bench is 4 sets');
 
-// advanced deload: two-thirds sets, RPE -1, %1RM -5
+// advanced deload: two-thirds sets, %1RM -5, and the bottom of the book's
+// lowered RPE window (7-9 -> 6-8 -> RPE 6), never under the floor of 5
 store.update((s) => { s.program.cursor.phase = 'deload'; s.program.cursor.week = 4; });
 const advDl = resolveDay(store.getState(), { day: 5, phase: 'deload' });
 const advDlSq = advDl.slots.find((s) => s.slotKey === 'i5_squat');
 eq(advDlSq.sets, 2, 'advanced deload = two-thirds of the sets');
-eq(String(advDlSq.rpeRange), '6,8', 'advanced deload drops the RPE range by a point');
+eq(advDlSq.targetRPE, 6, 'the deload strength day asks for RPE 6, not the 7 in the middle of 6-8');
+eq(advDlSq.rpeRange, null, 'as one number');
 near(advDlSq.pct, 85, 'advanced deload drops %1RM by 5 points (90 -> 85)');
+for (const d of [1, 2, 3, 4, 6]) {
+  for (const x of resolveDay(store.getState(), { day: d, phase: 'deload' }).slots) {
+    if (x.timed) continue;
+    eq(x.targetRPE, 5, `deload day ${d} ${x.slotKey}: RPE 5`);
+  }
+}
 
 /* ======================================================================
    11. Trend stats: what the Progress card is allowed to headline
@@ -1684,8 +1715,8 @@ hr('17. The peaking block');
     const wave = d1.slots.find((x) => x.slotKey === 'd1_bench');
     eq(wave.reps, 9, 'the thinned slots still run their own wave');
     eq(wave.loadSource, 'wave', 'off their own anchor');
-    eq(d1.slots.find((x) => x.slotKey === 'd1_sqvar').loadSource, 'lastTime',
-       'while the variation beside it shows last time, as it does every week');
+    eq(d1.slots.find((x) => x.slotKey === 'd1_sqvar').loadSource, 'exerciseEstimate',
+       'while the barbell variation beside it is suggested from its own sets, as it is every week');
   }
 
   /* ---- week 3 deloads everything the block is not made of ---- */
@@ -1713,7 +1744,7 @@ hr('17. The peaking block');
   for (const sl of openers.slots) {
     eq(sl.reps, 1, `${sl.slotKey} is a single`);
     eq(sl.sets, 1, `${sl.slotKey} is one attempt, not three`);
-    eq(JSON.stringify(sl.rpeRange), '[7.5,8.5]', `${sl.slotKey} sits at opener RPE`);
+    eq(sl.targetRPE, 8, `${sl.slotKey} sits at opener RPE, the middle of the book's 7.5-8.5`);
     eq(roundToLoadable(sl.plannedLoad, store.getState().profile), sl.plannedLoad, `${sl.slotKey} opener is loadable`);
     // The rehearsal is loaded in this gym; the figure declared on the day is the
     // platform-legal one. On a plate set with 1.25s they are the same weight.
@@ -3975,9 +4006,10 @@ hr('29. After the meet');
   // 5-7, against the 145 the calculator gave for the same sets.
   for (const day of ADVANCED_ACCUMULATION.days) {
     for (const x of resolveDay(st, { day: day.n }).slots) {
-      if (x.impliedRPE == null || !x.rpeRange) continue;
-      ok(x.impliedRPE >= x.rpeRange[0] && x.impliedRPE <= x.rpeRange[1],
-        `day ${day.n} ${x.slotKey}: ${x.plannedLoad} x ${x.reps} reads RPE ${x.impliedRPE}, inside the card's ${x.rpeRange.join('-')}`);
+      // Within a point of the card's RPE: the window the book prints around it.
+      if (x.impliedRPE == null || x.targetRPE == null) continue;
+      ok(Math.abs(x.impliedRPE - x.targetRPE) <= 1,
+        `day ${day.n} ${x.slotKey}: ${x.plannedLoad} x ${x.reps} reads RPE ${x.impliedRPE}, within a point of the card's ${x.targetRPE}`);
     }
   }
   eq(postMeetStatus(st), null, 'and the post-meet card goes quiet once a block is running');
@@ -4187,7 +4219,7 @@ hr('31. Trading grip work for ab work');
   eq(ab.sets, day4.sets, 'Day 4\'s sets');
   eq(ab.reps, 9, 'week 2\'s reps: Wt Ab runs 10, 9, 8 across the block');
   eq(ab.reps, day4.reps, 'the same as Day 4 this week');
-  eq(String(ab.rpeRange), '6,8', 'at RPE 6-8');
+  eq(ab.targetRPE, 7, 'at RPE 7');
   eq(ab.plannedLoad, null, 'with no set weight, like every accessory');
   eq(st.program.choices.a6_grip, 'rack-partial-hold', 'and the program choice is untouched');
 
@@ -4202,7 +4234,7 @@ hr('31. Trading grip work for ab work');
   const ses = startSession(st, { cycle: 1, week: 1, day: 6, phase: 'load' });
   const entry = ses.entries.find((e) => e.slotKey === 'a6_grip');
   eq(entry.targetReps, 10, 'a session started on it asks for week 1\'s ten reps');
-  eq(String(entry.rpeRange), '6,8', 'at RPE 6-8');
+  eq(entry.targetRPE, 7, 'at RPE 7');
 
   /* ---- logged on Day 6, found on Day 4 ---- */
   entry.sets = entry.sets.map(() => ({ load: 30, reps: 10, rpe: 7, done: true }));
@@ -4334,6 +4366,107 @@ hr('32. Records at the same sets x reps');
   eq(opener.peakKind, 'openers', '(peak week 3, day 4 is the opener rehearsal)');
   ok(!chasesPR(st, opener, openerSlot), 'an opener is a rehearsal at a chosen weight, not a record attempt');
   ok(!chasesPR(st, ...on(st, { week: 4, day: 1, phase: 'meetWeek' }, 'd1_bench')), 'nor is the meet-week taper');
+}
+
+/* ======================================================================
+   33. A weight for the high-bar squat
+   ====================================================================== */
+hr('33. Barbell variations get a suggested weight');
+{
+  const HB = 'back-squat-high-bar';
+  store.resetAll();
+  store.update((s) => {
+    s.profile.units = 'kg';
+    s.profile.barWeight = 20;
+    s.profile.plates = [25, 20, 15, 10, 5, 2.5, 1.25];
+    s.maxes = { squat: { value: 160 }, bench: { value: 107.5 }, deadlift: { value: 185 } };
+    s.program = buildProgram({ templateId: ADVANCED_INTENSIFICATION.id });
+    s.program.choices.i1_sqvar = HB;
+    s.onboarded = true;
+  });
+  let st = store.getState();
+  const d1 = (st, pos = {}) => resolveDay(st, { week: 1, day: 1, phase: 'load', ...pos }).slots.find((x) => x.slot.slotType === 'squatVariant');
+
+  // Nothing logged on it: nothing to work a weight out from.
+  let hb = d1(st);
+  eq(hb.suggestedLoad, null, 'never done: no suggestion');
+  eq(hb.loadSource, 'discover', 'and the card says to work up by feel');
+
+  // The log's own session: intensification week 3, 127.5 x 5 @ 7.5.
+  const ses = startSession(st, { cycle: 1, week: 3, day: 1, phase: 'load' });
+  for (const e of ses.entries) {
+    e.sets = e.sets.map(() => (e.slotKey === 'i1_sqvar'
+      ? { load: 127.5, reps: 5, rpe: 7.5, done: true }
+      : { load: e.plannedLoad ?? 40, reps: e.targetReps, rpe: 7, done: true }));
+  }
+  store.update((s) => { s.sessions.push(ses); completeSession(s, ses.id); });
+
+  // Next block: accumulation, where the same squat is 3 x 8 @ RPE 7 in a new slot.
+  store.update((s) => { switchProgram(s, ADVANCED_ACCUMULATION.id); });
+  st = store.getState();
+  eq(st.program.choices.a1_sqvar, HB, '(the high-bar squat carries to the accumulation block)');
+  hb = d1(st);
+  const est = e1RM(127.5, 5, 7.5);
+  const want = roundToLoadable(loadFor(est, 8, 7), st.profile);
+  eq(hb.reps, 8, '(accumulation week 1 is 3 x 8)');
+  eq(hb.targetRPE, 7, '(at RPE 7)');
+  eq(hb.suggestedLoad, want, `3 x 8 @ 7 is suggested from 127.5 x 5 @ 7.5, a ${est.toFixed(1)} max: ${want}`);
+  eq(hb.loadSource, 'exerciseEstimate', 'and says it came from the lifter\'s own sets');
+  ok(/5 reps on/.test(hb.loadNote) && /recent sets/.test(hb.loadNote) && /not a prescription/.test(hb.loadNote), 'the note says where it came from and what it is', hb.loadNote);
+  eq(hb.plannedLoad, null, 'it is not a prescribed load');
+
+  const s1 = startSession(st, { ...st.program.cursor, week: 1, day: 1, phase: 'load' });
+  const e = s1.entries.find((x) => x.slotKey === 'a1_sqvar');
+  eq(e.plannedLoad, want, 'a session pre-fills it');
+  ok(e.sets.every((x) => x.load === want), 'into every set');
+  eq(e.prescribedLoad, null, 'without writing it down as a prescription');
+  e.sets = e.sets.map(() => ({ load: want - 10, reps: 8, rpe: 7, done: true }));
+  eq(entryShortfall(e).kind, 'none', 'so going lighter than the suggestion is not a short session');
+
+  // Deload: the same arithmetic at the deload's RPE. Week 3's six reps at RPE 5
+  // is the bar week 1 put up for eight at RPE 7, which is the deload the
+  // competition lifts get too: week 1's weight, week 3's reps.
+  const dl = d1(st, { week: 4, phase: 'deload' });
+  const w3 = d1(st, { week: 3 });
+  eq(dl.targetRPE, 5, '(the deload volume day asks for RPE 5)');
+  eq(dl.suggestedLoad, roundToLoadable(loadFor(est, dl.reps, 5), st.profile), `${dl.reps} reps @ RPE 5 off the same max`);
+  eq(dl.suggestedLoad, want, 'which is week 1\'s weight');
+  ok(dl.suggestedLoad < w3.suggestedLoad, 'under week 3\'s', `${dl.suggestedLoad} vs ${w3.suggestedLoad}`);
+
+  // Not for a machine: a leg press in the same slot keeps last time.
+  hb = d1(st, { exercises: { a1_sqvar: 'leg-press' } });
+  eq(hb.suggestedLoad, null, 'a leg press gets no suggested weight');
+  // Not for a weight stack the lifter has declared, even on a barbell exercise.
+  store.update((s) => { s.profile.loading = { [HB]: { mode: 'stack', start: 10, step: 10 } }; });
+  ok(isLadder(store.getState().profile.loading[HB]), '(declared as a stack)');
+  eq(d1(store.getState()).suggestedLoad, null, 'nor one the lifter has put on a stack');
+  store.update((s) => { delete s.profile.loading; });
+
+  // Not from an estimate that cannot speak for today's reps.
+  store.resetAll();
+  store.update((s) => {
+    s.profile.units = 'kg';
+    s.profile.barWeight = 20;
+    s.profile.plates = [25, 20, 15, 10, 5, 2.5, 1.25];
+    s.maxes = { squat: { value: 160 }, bench: { value: 107.5 }, deadlift: { value: 185 } };
+    s.program = buildProgram({ templateId: ADVANCED_ACCUMULATION.id });
+    s.program.choices.a4_bevar = 'close-grip-bench-press';
+    s.onboarded = true;
+  });
+  st = store.getState();
+  const s2 = startSession(st, { cycle: 1, week: 1, day: 4, phase: 'load' });
+  for (const x of s2.entries) {
+    x.sets = x.sets.map(() => (x.slotKey === 'a4_bevar'
+      ? { load: 60, reps: 12, rpe: 7, done: true }
+      : { load: x.plannedLoad ?? 40, reps: x.targetReps, rpe: 6, done: true }));
+  }
+  store.update((s) => { s.sessions.push(s2); completeSession(s, s2.id); });
+  st = store.getState();
+  const cg8 = resolveDay(st, { week: 1, day: 4, phase: 'load' }).slots.find((x) => x.slotKey === 'a4_bevar');
+  eq(cg8.reps, 8, '(close-grip bench is 3 x 8 here)');
+  eq(cg8.suggestedLoad, null, 'sets of twelve say nothing about a set of eight more than two reps away');
+  const cg = resolveDay(st, { week: 1, day: 4, phase: 'painWeek' }).slots.find((x) => x.slotKey === 'a4_bevar');
+  ok(cg.reps >= 10 && cg.suggestedLoad != null, 'but they do speak for the high-rep week\'s twelve', `${cg.reps} reps, ${cg.suggestedLoad}`);
 }
 
 /* ======================================================================

@@ -12,10 +12,12 @@
      repStep        reps dropped per week (1, or 2 for the 8-12 hypertrophy range)
      pctBand        [lowPct, highPct] reference %1RM; low% pairs with the high-rep
                     week, high% with the low-rep week. null = RPE-driven only.
-     rpe            1st-set RPE target (intermediate) — hold the load for
-                    remaining sets
-     rpeRange       [lo, hi] every-set RPE window (advanced) — adjust load
-                    set to set to stay inside it
+     rpe            the RPE to aim for. On the intermediate programs it is the
+                    1st set's target, and the load holds for the rest. The
+                    advanced tables print a two-point window instead (6-8,
+                    7-9); the app asks for its middle (see `advSlot`)
+     rpeRange       [lo, hi] RPE window. No template uses it any more, but
+                    sessions logged before the change still carry one
      inc            'lower' (+5 kg / +10 lb) or 'other' (+2.5 kg / +5 lb)
    ========================================================================== */
 
@@ -291,9 +293,10 @@ export const PEAK_DAYS = {
     why: 'Seven days out, in meet order, in your meet gear. The point is not the weight — it is walking through the day once so nothing on the platform is new. Your opener is a weight you could triple: it should move like a warm-up and it should feel almost disappointing.',
     countsForMax: true,
     slots: [
-      peakSlot('peak_open_squat', 'squat', 1, null, { rpeRange: [7.5, 8.5] }),
-      peakSlot('peak_open_bench', 'bench', 1, null, { rpeRange: [7.5, 8.5] }),
-      peakSlot('peak_open_dead',  'deadlift', 1, null, { rpeRange: [7.5, 8.5] }),
+      // The book puts openers at RPE 7.5-8.5 (p. 248); the card asks for the middle.
+      peakSlot('peak_open_squat', 'squat', 1, 8),
+      peakSlot('peak_open_bench', 'bench', 1, 8),
+      peakSlot('peak_open_dead',  'deadlift', 1, 8),
     ],
   },
   primer: {
@@ -316,8 +319,19 @@ export const PEAK_DAYS = {
    Book: overview pp. 229-230, tables pp. 265-267, progression p. 246
    ========================================================================== */
 
-const advSlot = (key, slotType, lift, role, sets, reps, pct, rpeRange, inc) =>
-  ({ key, slotType, lift, role, sets, repRange: [reps - 2, reps], repStep: 1, baseReps: reps, pctBase: pct, rpeRange, inc });
+/**
+ * One slot of the advanced tables, which print every RPE as a two-point window:
+ * 5-7 on technique days, 6-8 on volume days, 7-9 on strength days.
+ *
+ * The card asks for the middle of the window instead. A window on the card was
+ * read as permission to drift to its top, and a load window built across it
+ * stretched two RPE wide, so "6-8" on a deload put RPE 8 weights in front of
+ * the lifter in the one week that is meant to be easy. One number is what
+ * gets logged against anyway, and the middle is what the loads were already
+ * built from (`plannedLoad` read the window's middle all along).
+ */
+const advSlot = (key, slotType, lift, role, sets, reps, pct, [lo, hi], inc) =>
+  ({ key, slotType, lift, role, sets, repRange: [reps - 2, reps], repStep: 1, baseReps: reps, pctBase: pct, rpe: (lo + hi) / 2, inc });
 
 export const ADVANCED_ACCUMULATION = {
   id: 'advanced-pl-accumulation',
@@ -328,7 +342,7 @@ export const ADVANCED_ACCUMULATION = {
   cycleWeeks: 3,
   model: 'block',
   block: 'accumulation',
-  loadMode: 'rpeRange',
+  loadMode: 'rpeTarget',
   /** Every rep target -1 per week; every prescribed %1RM +2.5 points per week. */
   weeklyRepDelta: -1,
   weeklyPctDelta: 2.5,
@@ -364,7 +378,7 @@ export const ADVANCED_ACCUMULATION = {
       advSlot('a6_verpush', 'verticalPush',    null,      'accessory', 3, 5,  null, [6, 8], 'other'),
       { key: 'a6_grip', slotType: 'grip', lift: null, role: 'accessory', sets: 3, timed: true,
         prescription: '10-20 s hold at 90-110% of your max, out of the rack near lockout — or a single-arm bodyweight hang for 10-20 s.',
-        repRange: null, pctBase: null, rpeRange: null, inc: 'other' },
+        repRange: null, pctBase: null, rpe: null, inc: 'other' },
     ]},
   ],
 };
@@ -378,7 +392,7 @@ export const ADVANCED_INTENSIFICATION = {
   cycleWeeks: 3,
   model: 'block',
   block: 'intensification',
-  loadMode: 'rpeRange',
+  loadMode: 'rpeTarget',
   weeklyRepDelta: -1,
   weeklyPctDelta: 2.5,
   character: 'Volume and reps come down, intensity goes up, accessory work is stripped back. 75% of volume now comes from the competition lifts. Day 5 becomes a full big-3 strength day and Day 6 becomes heavy-ish primer singles.',
@@ -503,23 +517,23 @@ export const ADVANCED_TAPER = {
   source: 'Helms — Muscle & Strength Pyramid: Training 2e, p. 268',
   daysPerWeek: 6,
   cycleWeeks: 1,
-  loadMode: 'rpeRange',
+  loadMode: 'rpeTarget',
   days: [
     { n: 1, role: 'volume', label: 'Light volume', slots: [
-      { key: 't1_sqvar',   slotType: 'squatVariant', lift: null,    role: 'variation', sets: 2, fixedReps: 5, pctBase: null, rpeRange: [5, 7], inc: 'lower' },
-      { key: 't1_bench',   slotType: 'bench',        lift: 'bench', role: 'main',      sets: 2, fixedReps: 5, pctBase: 75,   rpeRange: [5, 7], inc: 'other' },
-      { key: 't1_verpull', slotType: 'verticalPull', lift: null,    role: 'accessory', sets: 2, fixedReps: 6, pctBase: null, rpeRange: [5, 7], inc: 'other' },
+      { key: 't1_sqvar',   slotType: 'squatVariant', lift: null,    role: 'variation', sets: 2, fixedReps: 5, pctBase: null, rpe: 6, inc: 'lower' },
+      { key: 't1_bench',   slotType: 'bench',        lift: 'bench', role: 'main',      sets: 2, fixedReps: 5, pctBase: 75,   rpe: 6, inc: 'other' },
+      { key: 't1_verpull', slotType: 'verticalPull', lift: null,    role: 'accessory', sets: 2, fixedReps: 6, pctBase: null, rpe: 6, inc: 'other' },
     ]},
     { n: 2, role: 'off', label: 'Off', off: true, slots: [] },
     { n: 3, role: 'technique', label: 'Singles', slots: [
-      { key: 't3_squat', slotType: 'squat',    lift: 'squat',    role: 'main', sets: 3, fixedReps: 1, pctBase: 82.5, rpeRange: [5, 7], inc: 'lower' },
-      { key: 't3_bench', slotType: 'bench',    lift: 'bench',    role: 'main', sets: 3, fixedReps: 1, pctBase: 82.5, rpeRange: [5, 7], inc: 'other' },
-      { key: 't3_dead',  slotType: 'deadlift', lift: 'deadlift', role: 'main', sets: 2, fixedReps: 1, pctBase: 82.5, rpeRange: [5, 7], inc: 'lower' },
+      { key: 't3_squat', slotType: 'squat',    lift: 'squat',    role: 'main', sets: 3, fixedReps: 1, pctBase: 82.5, rpe: 6, inc: 'lower' },
+      { key: 't3_bench', slotType: 'bench',    lift: 'bench',    role: 'main', sets: 3, fixedReps: 1, pctBase: 82.5, rpe: 6, inc: 'other' },
+      { key: 't3_dead',  slotType: 'deadlift', lift: 'deadlift', role: 'main', sets: 2, fixedReps: 1, pctBase: 82.5, rpe: 6, inc: 'lower' },
     ]},
     { n: 4, role: 'technique', label: 'Singles', slots: [
-      { key: 't4_squat', slotType: 'squat',    lift: 'squat',    role: 'main', sets: 2, fixedReps: 1, pctBase: 80, rpeRange: [4, 6], inc: 'lower' },
-      { key: 't4_bench', slotType: 'bench',    lift: 'bench',    role: 'main', sets: 2, fixedReps: 1, pctBase: 80, rpeRange: [4, 6], inc: 'other' },
-      { key: 't4_dead',  slotType: 'deadlift', lift: 'deadlift', role: 'main', sets: 1, fixedReps: 1, pctBase: 80, rpeRange: [4, 6], inc: 'lower' },
+      { key: 't4_squat', slotType: 'squat',    lift: 'squat',    role: 'main', sets: 2, fixedReps: 1, pctBase: 80, rpe: 5, inc: 'lower' },
+      { key: 't4_bench', slotType: 'bench',    lift: 'bench',    role: 'main', sets: 2, fixedReps: 1, pctBase: 80, rpe: 5, inc: 'other' },
+      { key: 't4_dead',  slotType: 'deadlift', lift: 'deadlift', role: 'main', sets: 1, fixedReps: 1, pctBase: 80, rpe: 5, inc: 'lower' },
     ]},
     { n: 5, role: 'primer', label: 'Primer (24-48 h out)', note: 'Do not exceed RPE 5. Deadlift single is optional.', slots: [
       { key: 't5_squat', slotType: 'squat', lift: 'squat', role: 'main', sets: 1, fixedReps: 1, pctBase: 77.5, rpeMax: 5, inc: 'lower' },

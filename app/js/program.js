@@ -500,7 +500,7 @@ function isSubmaximalWork(day, slot) {
   if (slot?.technique) return true;
   if (!SUBMAXIMAL_ROLES.has(day?.role)) return false;
   // An accessory that happens to share a day with technique work is not
-  // technique work: a row at RPE 6-8 on day 3 is trying, and it can stall.
+  // technique work: a row at RPE 7 on day 3 is trying, and it can stall.
   const rpe = slotTargetRPE(slot);
   return rpe != null && rpe <= SUBMAXIMAL_RPE;
 }
@@ -596,6 +596,27 @@ export function slotE1RMDetail(state, slotKey, { lookback = 6, window = 3, since
     .filter((h) => h.phase !== 'deload' && h.phase !== 'meetWeek')
     .filter((h) => !since || h.date >= since)
     .slice(-lookback);
+  return estimateFrom(hist, window);
+}
+
+/**
+ * The same estimate for an exercise, from every slot and program it was done in.
+ *
+ * This is what a variation's suggested weight comes from (`variationSuggestion`).
+ * A variation's slot key belongs to one block (`a1_sqvar`, `i1_sqvar`), so by
+ * key the first week of every block would have no past; the exercise is what
+ * carries across. The light weeks are left out for the reason they are left out
+ * of a slot's estimate, and the light week after a meet is one of them.
+ */
+export function exerciseE1RMDetail(state, exerciseId, { lookback = 6, window = 3 } = {}) {
+  const hist = exerciseHistory(state, exerciseId)
+    .filter((h) => h.phase !== 'deload' && h.phase !== 'meetWeek' && h.phase !== 'postMeet')
+    .slice(-lookback);
+  return estimateFrom(hist, window);
+}
+
+/** The best of the last `window` sessions in `hist`, preferring a reliable reading. */
+function estimateFrom(hist, window) {
   if (!hist.length) return null;
   // Weight recency: take the best of the last few sessions, which smooths a
   // single bad day without letting a stale PR dominate.
@@ -2785,13 +2806,20 @@ export function resolveDay(state, { cycle, week, day, phase, exercises = null } 
 
     if (slotDeload) {
       // Intermediate: lowest reps and lowest load of the wave, two-thirds of the sets.
-      // Advanced: repeat week 3 at two-thirds sets, RPE -1, %1RM -5.
+      // Advanced: repeat week 3 at two-thirds sets, %1RM -5, and the bottom of
+      // the book's RPE window lowered a point (below).
       sets = Math.max(1, Math.floor((slot.sets * 2) / 3));
       if (tpl.model === 'block') {
         reps = repsForWeek(slot, program, tpl.cycleWeeks);
-        const floorTo = (r) => Math.max(DELOAD_RPE_FLOOR, r - 1);
-        if (rpeRange) rpeRange = rpeRange.map(floorTo);
-        if (targetRPE != null) targetRPE = floorTo(targetRPE);
+        // The book lowers each RPE window by a point (p. 246): 7-9 becomes
+        // 6-8. The card asks for the bottom of the lowered window, which is
+        // two below the loading weeks' target: RPE 6 on the strength days and
+        // the floor of 5 everywhere else. That is the same RPE 6 the
+        // intermediate deload lands its strength work on, and it is what the
+        // load below already is: week 1's anchor at week 3's reps sits two
+        // reps further from failure than week 1 did. The middle of 6-8 asked
+        // for a 7, and a deload that is meant to be easy came back at 7.
+        if (targetRPE != null) targetRPE = Math.max(DELOAD_RPE_FLOOR, targetRPE - 2);
         // "Repeat week 3" — so the percentage is week 3's, minus five points.
         const w3pct = pctForWeek(slot, program, tpl.cycleWeeks);
         pct = w3pct == null ? null : w3pct - 5;
@@ -2974,6 +3002,34 @@ export function resolveDay(state, { cycle, week, day, phase, exercises = null } 
 }
 
 /**
+ * A weight to aim for on a barbell variation, from the lifter's own sets on it.
+ *
+ * Variations lost their prescribed weight with the accessories (`lastTimeSlot`),
+ * for the accessories' reason: a number carried from one machine to the next
+ * meant nothing. A barbell variation is not that. The plates are the same
+ * plates every time, so the same arithmetic that loads the competition lifts
+ * means something here too: the best recent estimate of this exercise's max
+ * (`exerciseE1RMDetail`), read back through the RPE table at today's reps and
+ * today's RPE. A high-bar squat at 127.5 x 5 @ 7.5 puts the next 3 x 8 @ 7 at
+ * a weight, rather than at "work up by feel".
+ *
+ * Only for `variation` slots on free weights the lifter has not put on a weight
+ * stack, and only from an estimate that may speak for today's reps: the rule
+ * `plannedLoad` uses, that a reading off a long set is only good near its own
+ * rep count. With nothing on record it says nothing, and the card falls back to
+ * last time.
+ */
+function variationSuggestion(state, { slot, exId, ex, loadOpts, reps, targetRPE }) {
+  if (slot.role !== 'variation' || !ex?.freeWeight || isLadder(loadOpts?.loading)) return null;
+  if (!reps || targetRPE == null) return null;
+  const est = exerciseE1RMDetail(state, exId);
+  if (!est?.value) return null;
+  if (!est.reliable && Math.abs(est.fromReps - reps) > 2) return null;
+  const load = roundToLoadable(loadFor(est.value, reps, targetRPE), loadOpts);
+  return load > 0 ? { load, est } : null;
+}
+
+/**
  * A slot with no prescribed weight: every variation, accessory and isolation
  * slot. It keeps its sets, its reps and the RPE to aim for, and beside them is
  * what the lifter did on this exercise last time. The weight is theirs to pick.
@@ -3000,8 +3056,14 @@ function lastTimeSlot(state, { slot, i, exId, ex, loadOpts, sets, reps, targetRP
   const rpe = rpeRange ? `${rpeRange[0]}-${rpeRange[1]}` : targetRPE != null ? fmtRPE(targetRPE) : null;
   const aim = rpe ? `${!reps ? 'it lands' : reps === 1 ? 'the single lands' : `${reps} reps land`} at RPE ${rpe}` : 'it feels right';
   const last = lastLoad != null ? fmtLoadBare(lastLoad) : null;
+  const suggest = variationSuggestion(state, { slot, exId, ex, loadOpts, reps, targetRPE });
 
-  const loadNote = !lastTime
+  const loadNote = suggest
+    ? `${slotDeload ? 'Deload: ' : repsRaised ? `High-rep week, ${reps} reps instead of ${fromReps}: ` : ''}`
+      + `${fmtLoadBare(suggest.load)} for ${reps} rep${reps === 1 ? '' : 's'} at RPE ${rpe}, worked out from your recent sets on this lift, `
+      + `which put your max at about ${fmtLoadBare(Math.round(suggest.est.value * 2) / 2)} (${suggest.est.fromReps} rep${suggest.est.fromReps === 1 ? '' : 's'} on ${fmtDate(suggest.est.date)}). `
+      + 'It is a starting point, not a prescription: if the first set lands off the RPE, move the weight, and nothing here counts as a stall.'
+    : !lastTime
     ? `First time on this one. Work up until ${aim}, then log it — next time the app shows you what you did here.`
     : slotDeload
       ? `Deload: go lighter than last time's ${last}, so ${aim}.`
@@ -3031,7 +3093,14 @@ function lastTimeSlot(state, { slot, i, exId, ex, loadOpts, sets, reps, targetRP
     slotDeload,
     plannedLoad: null,
     lastLoad,
-    startLoad: slotDeload || repsRaised ? null : lastLoad,
+    /**
+     * A weight for a barbell variation, worked out from the lifter's own sets
+     * on it (`variationSuggestion`), or null. It is a suggestion, not a
+     * prescription: it pre-fills the load box, and it is never written to the
+     * session as `prescribedLoad`, so going lighter is not a short session.
+     */
+    suggestedLoad: suggest?.load ?? null,
+    startLoad: suggest ? suggest.load : slotDeload || repsRaised ? null : lastLoad,
     loadRange: null,
     gridStep: loadStep(loadOpts),
     impliedRPE: null,
@@ -3039,7 +3108,7 @@ function lastTimeSlot(state, { slot, i, exId, ex, loadOpts, sets, reps, targetRP
     checkMax: null,
     recordedMax: null,
     recordedFresh: false,
-    loadSource: lastTime ? 'lastTime' : 'discover',
+    loadSource: suggest ? 'exerciseEstimate' : lastTime ? 'lastTime' : 'discover',
     loadNote,
     rpeCheckLoad: null,
     // Nothing progresses on a schedule here, so there is no increment to explain.

@@ -416,7 +416,7 @@ export function sessionBriefing(resolved, state) {
       kind: 'deload',
       title: 'This is a deload week',
       text: tpl.model === 'block'
-        ? 'Week 3 repeated at two-thirds of the sets, a point lower on RPE, five percentage points lighter. The point is to shed fatigue while keeping the pattern — do not turn it into a training week.'
+        ? 'Week 3 repeated at two-thirds of the sets, five percentage points lighter, at RPE 6 for the strength-day squat, bench and deadlift and 5 for everything else. The point is to shed fatigue while keeping the pattern — do not turn it into a training week.'
         : 'The lowest reps and the lightest load of the wave, at two-thirds of the sets — which is why the RPE target drops with them, to about 6 on your main lifts. It will feel easy. That is the entire point: you are here to arrive at the next cycle recovered, not to prove anything. Do not load the bar back up to chase last week\'s number.',
     });
   }
@@ -1836,7 +1836,7 @@ function afterMeetInsights(state) {
   }
   // No training max (see `startPostMeet`): the book's answer to a peaked number
   // is the first set, so say so here, where the block starts.
-  parts.push('The block\'s weights start from your meet numbers, which were peaked, so let the first set of each lift decide: if it lands outside the RPE range, move the weight for the rest (p. 246).');
+  parts.push('The block\'s weights start from your meet numbers, which were peaked, so let the first set of each lift decide: if it lands more than a point off the RPE on the card, move the weight for the rest (p. 246).');
   parts.push(lightWeekDone({ sessions: pm.sessions })
     ? 'The light week has already brought the volume back, so the block starts at its full sets. Expect some soreness in its first week anyway.'
     : 'Its first week runs two-thirds of the sets. Expect to be sore anyway — that is the volume coming back, not a problem.');
