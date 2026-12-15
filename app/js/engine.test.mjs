@@ -29,7 +29,7 @@ const { buildProgram, resolveDay, startSession, completeSession, resolveAssessme
         goalFor, setGoalFor, goalPace, goalTargetFor, driftPerWeek, easyMaxDetail, bestEstimateDetail,
         maxDraftFor, applyMaxUpdate, markSetMissed, CARD_RPE_SLACK, heavyCheckMax, readsHeavy, cardDropLoad,
         pctCaption, competitionChoice, RECORD_BINDS_DAYS, startPostMeet, finishPostMeet, postMeetStatus,
-        switchProgram, isoPlusDays, schemeOf, nextLoadAbove, liftRecord, chasesPR } = await import('./program.js');
+        switchProgram, isoPlusDays, schemeOf, nextLoadAbove, liftRecord, chasesPR, syncSuggestedLoads } = await import('./program.js');
 const { meetProgress, targetLine, attemptAdvice, MEET_ORDER } = await import('./meet.js');
 const { fmtDate } = await import('./ui.js');
 const { pctOf1RM, e1RM, loadFor, plateBreakdown, roundToLoadable, plateLabel, minIncrement, convertLoad,
@@ -4420,6 +4420,54 @@ hr('33. Barbell variations get a suggested weight');
   eq(e.plannedLoad, want, 'a session pre-fills it');
   ok(e.sets.every((x) => x.load === want), 'into every set');
   eq(e.prescribedLoad, null, 'without writing it down as a prescription');
+  eq(e.suggestedLoad, want, 'and keeps the suggestion with the session, so the card shows the number the sets hold');
+
+  // The session the update split: started on the old version, which filled in
+  // last time's weight and stored no suggestion.
+  {
+    const old = startSession(st, { ...st.program.cursor, week: 1, day: 1, phase: 'load' });
+    const ent = old.entries.find((x) => x.slotKey === 'a1_sqvar');
+    delete ent.suggestedLoad;
+    ent.plannedLoad = want + 7.5;
+    ent.sets = ent.sets.map((x) => ({ ...x, load: want + 7.5 }));
+    store.update((s) => { s.sessions.push(old); s.activeSessionId = old.id; });
+    let moved = 0;
+    store.update((s) => { moved = syncSuggestedLoads(s, s.sessions.find((x) => x.id === old.id)); });
+    const fixed = store.getState().sessions.find((x) => x.id === old.id).entries.find((x) => x.slotKey === 'a1_sqvar');
+    eq(moved, 1, 'a card started on the old version is brought into line');
+    eq(fixed.plannedLoad, want, 'its weight is the suggestion');
+    ok(fixed.sets.every((x) => x.load === want), 'in every set');
+    eq(fixed.suggestedLoad, want, 'and the suggestion is stored');
+
+    // Stepped by hand after that: the lifter's weight stays.
+    store.update((s) => {
+      const en = s.sessions.find((x) => x.id === old.id).entries.find((x) => x.slotKey === 'a1_sqvar');
+      en.plannedLoad = want + 2.5; for (const x of en.sets) x.load = want + 2.5;
+      moved = syncSuggestedLoads(s, s.sessions.find((x) => x.id === old.id));
+    });
+    eq(moved, 0, 'a weight stepped by hand is left alone');
+    eq(store.getState().sessions.find((x) => x.id === old.id).entries.find((x) => x.slotKey === 'a1_sqvar').plannedLoad, want + 2.5, 'where the lifter put it');
+
+    // Swapped for a front squat with its own history: its own suggestion.
+    store.update((s) => {
+      const en = s.sessions.find((x) => x.id === old.id).entries.find((x) => x.slotKey === 'a1_sqvar');
+      en.exerciseId = 'front-squat'; en.suggestedLoad = null;
+      moved = syncSuggestedLoads(s, s.sessions.find((x) => x.id === old.id));
+    });
+    eq(moved, 0, 'a front squat never done has no suggestion to move to');
+
+    // Something logged: the card is the lifter's now.
+    store.update((s) => {
+      const ses2 = s.sessions.find((x) => x.id === old.id);
+      const en = ses2.entries.find((x) => x.slotKey === 'a1_sqvar');
+      en.exerciseId = HB; delete en.suggestedLoad;
+      en.sets[0] = { ...en.sets[0], load: 100, reps: 8, rpe: 6, done: true };
+      moved = syncSuggestedLoads(s, ses2);
+      s.sessions = s.sessions.filter((x) => x.id !== old.id); s.activeSessionId = null;
+    });
+    eq(moved, 0, 'once a set is logged nothing is moved');
+  }
+
   e.sets = e.sets.map(() => ({ load: want - 10, reps: 8, rpe: 7, done: true }));
   eq(entryShortfall(e).kind, 'none', 'so going lighter than the suggestion is not a short session');
 

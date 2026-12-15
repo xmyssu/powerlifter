@@ -3417,6 +3417,10 @@ export function startSession(state, position) {
       // where the lifter finished last time, so the same machine is one tap —
       // but `prescribedLoad` stays empty, because nothing was prescribed.
       prescribedLoad: s.plannedLoad ?? null,
+      // A barbell variation's suggested weight (`variationSuggestion`), kept
+      // with the session so the card shows the number its sets were filled
+      // with, not one worked out again later. See `syncSuggestedLoads`.
+      suggestedLoad: s.suggestedLoad ?? null,
       plannedLoad: s.plannedLoad ?? s.startLoad ?? null,
       pct: s.pct,
       note: '',
@@ -3426,6 +3430,46 @@ export function startSession(state, position) {
     notes: '',
     readiness: null,
   };
+}
+
+/**
+ * Put a running session's untouched variation cards on their suggested weight.
+ *
+ * The weight on a card is the one stored in the session when it started; the
+ * suggestion beside it used to be worked out again every time the card was
+ * drawn. Anything that touched one and not the other split them, and the card
+ * showed two weights. The way it happened first: the app opened on the cached
+ * version from before suggestions existed, the session started on last time's
+ * 120, and after the update the card suggested 117.5 next to it.
+ *
+ * So the suggestion is stored with the session (`startSession`), the card shows
+ * the stored one, and this brings a card back in line when the two disagree: on
+ * launch, and after a swap. It only touches a card with nothing prescribed and
+ * nothing logged, and only when the suggestion itself is new to it, so a weight
+ * the lifter stepped to by hand stays where they put it. Each card is resolved
+ * as the exercise actually on it, so a swap for today gets that exercise's
+ * suggestion, not the program's. Returns how many cards moved.
+ */
+export function syncSuggestedLoads(state, ses) {
+  if (!state?.program || ses?.status !== 'active') return 0;
+  let resolved;
+  try {
+    const exercises = Object.fromEntries((ses.entries || []).map((e) => [e.slotKey, e.exerciseId]));
+    resolved = resolveDay(state, { cycle: ses.cycle, week: ses.week, day: ses.day, phase: ses.phase, exercises });
+  } catch {
+    return 0;   // runs at launch: an odd old session must not stop the app from drawing
+  }
+  let moved = 0;
+  for (const e of ses.entries || []) {
+    if (e.prescribedLoad != null || (e.sets || []).some((x) => x.done)) continue;
+    const sug = resolved.slots?.find((x) => x.slotKey === e.slotKey)?.suggestedLoad ?? null;
+    if (sug == null || e.suggestedLoad === sug) continue;
+    e.suggestedLoad = sug;
+    e.plannedLoad = sug;
+    for (const set of e.sets || []) set.load = sug;
+    moved++;
+  }
+  return moved;
 }
 
 /**

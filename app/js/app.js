@@ -6,7 +6,7 @@ import * as store from './store.js';
 import { $, icon, render, toast, esc } from './ui.js';
 import * as timer from './timer.js';
 import * as sync from './sync.js';
-import { reviewStalls } from './program.js';
+import { reviewStalls, syncSuggestedLoads } from './program.js';
 
 import onboarding from './views/onboarding.js';
 import today from './views/today.js';
@@ -28,7 +28,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 
 /* ---- routing ---------------------------------------------------------- */
 
@@ -167,6 +167,10 @@ store.update((s) => {
   // lighter than a prescription it no longer has — are re-read under the
   // current ones before anything is drawn from them. Once per program.
   reviewStalls(s);
+  // A session started on an older version, or before a swap, may hold a
+  // variation weight its card no longer suggests. See `syncSuggestedLoads`.
+  const active = s.sessions.find((x) => x.id === s.activeSessionId && x.status === 'active');
+  if (active) syncSuggestedLoads(s, active);
 }, { silent: true });
 
 timer.setPrefs({

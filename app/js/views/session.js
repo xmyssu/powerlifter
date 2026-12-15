@@ -14,7 +14,7 @@ import { fmtLoadBare, plateBreakdown, roundToLoadable, loadStep, e1RM, fmtRPE, n
 import { resolveDay, completeSession, discardSession, slotHistory, lastComparable, lastLoadOf, liftRecord, chasesPR, schemeOf,
          templateOf,
          loadOptsFor, warmupFor, isSubmaximalSlot, isCompetitionSlot, easyMaxDetail, RELIABLE_E1RM_REPS,
-         pctCaption, heavyCheckMax, readsHeavy, cardDropLoad, slotFor, tradeOptions } from '../program.js';
+         pctCaption, heavyCheckMax, readsHeavy, cardDropLoad, slotFor, tradeOptions, syncSuggestedLoads } from '../program.js';
 import { RPE_SCALE, REST_GUIDE } from '../templates.js';
 // `fmtMax` is the shared formatter for a max, a rate or a gap: to a tenth, never
 // snapped to the plate grid — the same one the goal line and the meet sheet use.
@@ -57,22 +57,21 @@ function templateSlot(tpl, slotKey) {
 }
 
 /**
- * The running session's day. A slot traded for other work today only (or
- * traded back) resolves as what is on its card, not as the program's choice:
- * otherwise an ab card is still described as timed grip holds. A same-kind
- * swap keeps its slot's numbers, so only trades are passed.
+ * The running session's day, with every card resolved as the exercise actually
+ * on it. A slot traded for other work today only (or traded back) has to be,
+ * or an ab card is still described as timed grip holds. A same-kind swap keeps
+ * its slot's numbers either way, but what the card says about the weight does
+ * not: a front squat swapped in for the high-bar squat has its own last time
+ * and its own suggested weight, and resolved as the program's choice the card
+ * quoted the high-bar squat's.
  */
 function resolveSession(st, ses, exercises = {}) {
-  const tpl = templateOf(st.program);
-  const traded = { ...exercises };
+  const swapped = { ...exercises };
   for (const e of ses.entries) {
-    const def = templateSlot(tpl, e.slotKey);
-    if (!def || e.slotKey in traded) continue;
-    if (slotFor(tpl, def, e.exerciseId) !== def || slotFor(tpl, def, st.program.choices[e.slotKey]) !== def) {
-      traded[e.slotKey] = e.exerciseId;
-    }
+    if (e.slotKey in swapped || !templateSlot(templateOf(st.program), e.slotKey)) continue;
+    if (e.exerciseId !== st.program.choices[e.slotKey]) swapped[e.slotKey] = e.exerciseId;
   }
-  return resolveDay(st, { cycle: ses.cycle, week: ses.week, day: ses.day, phase: ses.phase, exercises: traded });
+  return resolveDay(st, { cycle: ses.cycle, week: ses.week, day: ses.day, phase: ses.phase, exercises: swapped });
 }
 
 /* ---- render ----------------------------------------------------------- */
@@ -286,13 +285,15 @@ function rxStrip(entry, slot, st) {
       : entry.rpeRange ? `RPE ${entry.rpeRange[0]}–${entry.rpeRange[1]}` : null;
     // A barbell variation with a past gets a weight worked out from it
     // (`variationSuggestion`): it leads, the way a competition lift's does, and
-    // says where it came from instead of claiming to be a prescription.
-    if (slot.suggestedLoad != null) {
-      const spb = plateBreakdown(slot.suggestedLoad, grid);
+    // says where it came from instead of claiming to be a prescription. It is
+    // the one stored with the session, which is the one its sets were filled
+    // with, so the box and the weight at the top of the card are one number.
+    if (entry.suggestedLoad != null) {
+      const spb = plateBreakdown(entry.suggestedLoad, grid);
       return `<div class="rx">
         <div class="rx__box rx__box--load">
           <span class="rx__k">Suggested</span>
-          <span class="rx__v rx__v--hero">${esc(fmtLoadBare(slot.suggestedLoad))} <small>${esc(units)}</small></span>
+          <span class="rx__v rx__v--hero">${esc(fmtLoadBare(entry.suggestedLoad))} <small>${esc(units)}</small></span>
           <span class="rx__sub">${esc([`${entry.targetSets}×${entry.targetReps ?? '—'}`, rpe, 'from your recent sets'].filter(Boolean).join(' · '))}</span>
         </div>
       </div>
@@ -1270,14 +1271,17 @@ function openSwap(ctx, slotKey) {
             e.exerciseId = id;
             if (permanent) s.program.choices[slotKey] = id;
             if (retarget) retargetEntry(s, ses, e);
-            // With no prescription the load box holds last time's weight, and
-            // that was the other exercise's. Nothing logged yet, so it follows
-            // the swap: this exercise's last time, or empty if there is none.
+            // With no prescription the load box holds last time's weight or a
+            // suggestion, and either was the other exercise's. Nothing logged
+            // yet, so it follows the swap: this exercise's suggested weight if
+            // it has one, else its last time, else empty.
             if (e.prescribedLoad == null && !e.sets.some((x) => x.done)) {
               const prev = lastComparable(s, slotKey, { reps: e.targetReps, exerciseId: id, excludeSessionId: ses.id });
               const load = lastLoadOf(prev);
               e.plannedLoad = load;
+              e.suggestedLoad = null;
               for (const set of e.sets) set.load = load;
+              syncSuggestedLoads(s, ses);
             }
           });
           close();
