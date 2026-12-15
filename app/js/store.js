@@ -100,6 +100,13 @@ export function defaultState() {
        * asking costs one tap and makes "not this week" possible.
        */
       confirmPeak: true,
+      /**
+       * The "How are you today?" check-in at the top of Today. Off unless asked
+       * for: it sat above the day's session every morning, and a lifter who
+       * does not use it should not have to scroll past it. Turned on in
+       * Settings, it is the same five questions and the same verdict.
+       */
+      readinessCheck: false,
       lastBackupAt: null,
       // Set by "not now" on the milestone card; the home screen stops asking for
       // a test day until this date. Milestones themselves stay visible.

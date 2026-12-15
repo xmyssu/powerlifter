@@ -147,6 +147,7 @@ function view(ctx) {
           ${raw(toggle('restBeep', 'Chime when rest is up', '', st))}
           ${raw(toggle('restVibrate', 'Vibrate when rest is up', iOSDevice() ? 'iPhones do not let a web app buzz on a timer — use the chime.' : '', st))}
           ${raw(toggle('keepAwake', 'Keep the screen on during a session', iOSDevice() ? 'On iPhone this needs iOS 18.4 or newer, added to your home screen.' : '', st))}
+          ${raw(toggle('readinessCheck', 'Ask how I feel each day', 'A five-question check-in at the top of Today. On a rough day it suggests an easier session or a swap.', st))}
           ${raw(toggle('confirmPeak', 'Ask before the peaking block starts', 'Four weeks out the app offers the block instead of switching to it. Turn this off and it takes over on its own at the next week boundary.', st))}
         </div>
       </div>

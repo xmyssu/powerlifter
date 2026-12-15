@@ -61,7 +61,7 @@ function view(ctx) {
 
       ${raw(restCard(st, resolved))}
 
-      ${raw(verdict ? readinessCard(verdict) : readinessPrompt())}
+      ${raw(!st.settings.readinessCheck ? '' : verdict ? readinessCard(verdict) : readinessPrompt())}
 
       ${raw(anyInRange ? milestoneCard(st, ms, promo) : '')}
 
