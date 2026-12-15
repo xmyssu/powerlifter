@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-13T10:39:58.503Z",
+ "generatedAt": "2026-12-15T17:07:29.477Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 84,
-  "sets": 733,
+  "sessions": 85,
+  "sets": 737,
   "missed": 3,
-  "reps": 4042,
-  "tonnage": 282803,
+  "reps": 4046,
+  "tonnage": 283208,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-13"
+  "lastDate": "2026-12-14"
  },
  "lifts": [
   {
@@ -277,6 +277,13 @@
      "deload": true,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-14",
+     "value": 148,
+     "deload": true,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -653,6 +660,13 @@
      "deload": true,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-14",
+     "value": 98.6,
+     "deload": true,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -985,34 +999,29 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-13",
-  "label": "Deload · Day 5 · Strength",
+  "date": "2026-12-14",
+  "label": "Deload · Day 6 · Primer",
   "cycle": 1,
   "week": 4,
-  "day": 5,
+  "day": 6,
   "phase": "deload",
-  "sets": 6,
-  "reps": 12,
-  "tonnage": 1500,
-  "avgRPE": 7,
+  "sets": 4,
+  "reps": 4,
+  "tonnage": 405,
+  "avgRPE": 4.5,
   "avgTargetRPE": null,
-  "minutes": 62,
+  "minutes": null,
   "unit": "kg",
   "lifts": [
    {
     "exercise": "Low-Bar Back Squat",
-    "detail": "130×2@7, 130×2@7",
-    "topKg": 130
+    "detail": "120×1@4, 120×1@4",
+    "topKg": 120
    },
    {
     "exercise": "Bench Press",
-    "detail": "90×2@7, 90×2@7",
-    "topKg": 90
-   },
-   {
-    "exercise": "Deadlift",
-    "detail": "155×2@7, 155×2@7",
-    "topKg": 155
+    "detail": "82.5×1@5, 82.5×1@5",
+    "topKg": 82.5
    }
   ],
   "prs": []
@@ -2193,6 +2202,20 @@
    "avgRPE": 7,
    "avgTargetRPE": null,
    "minutes": 62
+  },
+  {
+   "date": "2026-12-14",
+   "label": "Deload · Day 6 · Primer",
+   "cycle": 1,
+   "week": 4,
+   "day": 6,
+   "phase": "deload",
+   "sets": 4,
+   "reps": 4,
+   "tonnage": 405,
+   "avgRPE": 4.5,
+   "avgTargetRPE": null,
+   "minutes": null
   }
  ],
  "bodyweight": [
