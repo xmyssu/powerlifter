@@ -28,7 +28,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.14.0';
+const APP_VERSION = '1.14.1';
 
 /* ---- routing ---------------------------------------------------------- */
 
@@ -180,6 +180,13 @@ timer.setPrefs({
 
 store.requestPersistence();
 sync.watch();
+
+// The app decides where a page starts (`draw`: a new page at the top, a redraw
+// where it was). Left on 'auto', the browser has its own say after the first
+// draw: a refresh put the page back at its old scroll offset once loading
+// finished, so a refresh begun a little way down the page — or mid-way through
+// a pull-to-refresh — came back sitting below the top until it was scrolled.
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 if (!location.hash) location.hash = '#/today';
 draw();
