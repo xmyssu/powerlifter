@@ -4905,6 +4905,32 @@ hr('36. What a test day records, and the test week');
   eq(w.next, null, 'with nothing next');
 
   eq(testWeekStatus(store.getState(), { today: isoPlusDays('2026-12-16', TEST_WEEK_DAYS + 1) }), null, 'a test week left open for three weeks lapses');
+
+  // A test that slips moves the ones after it, by the plan's own spacing.
+  const dues = (today) => testWeekStatus(store.getState(), { today }).days.map((d) => d.due || null).join();
+  start();
+  store.update((s) => { s.program.testWeek = { start: '2026-12-16', days: plan }; });
+  eq(dues('2026-12-16'), '2026-12-16,2026-12-19,2026-12-21', 'on time, every lift is due on its planned day');
+  eq(dues('2026-12-17'), '2026-12-17,2026-12-20,2026-12-22', 'a day late with nothing done: today, then the rest a day later');
+  testOn('deadlift', '2026-12-17', [[172.5, 7], [180, 8], [190, 9.5]]);
+  eq(dues('2026-12-17'), ',2026-12-20,2026-12-22', 'deadlift done a day late: squat two clear days after it, bench one after that');
+  eq(dues('2026-12-19'), ',2026-12-20,2026-12-22', 'and that holds on the rest days in between');
+  eq(dues('2026-12-23'), ',2026-12-23,2026-12-25', 'a squat that is overdue is due today, and bench moves behind it');
+  testOn('squat', '2026-12-20', [[150, 8], [157.5, 9], [165, 9.5]]);
+  eq(dues('2026-12-20'), ',,2026-12-22', 'squat on its new day: bench one clear day later');
+
+  // Early, out of order: squat taken on day one moves deadlift behind it.
+  start();
+  store.update((s) => { s.program.testWeek = { start: '2026-12-16', days: plan }; });
+  testOn('squat', '2026-12-16', [[150, 8], [157.5, 9], [165, 9.5]]);
+  eq(dues('2026-12-17'), '2026-12-19,,2026-12-21', 'squat first: deadlift waits its two clear days, bench keeps its day');
+  eq(testWeekStatus(store.getState(), { today: '2026-12-17' }).next.lift, 'deadlift', 'and deadlift is next');
+
+  // Nothing is pulled earlier than planned.
+  start();
+  store.update((s) => { s.program.testWeek = { start: '2026-12-16', days: [{ lift: 'deadlift', date: '2026-12-16' }, { lift: 'bench', date: '2026-12-20' }] }; });
+  testOn('deadlift', '2026-12-16', [[172.5, 7], [180, 8], [190, 9.5]]);
+  eq(dues('2026-12-17'), ',2026-12-20', 'bench stays on its planned day though it could go sooner');
 }
 
 /* ======================================================================

@@ -240,7 +240,9 @@ function testRow(d, units, next = null) {
       <span class="kv__v mono">${esc(result)} <span class="dim" style="font-weight:400">${esc(units)}</span>${d.done.missed ? ` <span class="pill pill--warn">${d.done.missed} missed</span>` : ''}</span></div>`;
   }
   const isNext = next && next.lift === d.lift;
-  return `<div class="kv"><span class="kv__k ${isNext ? '' : 'dim'}">${isNext ? `<b>${esc(name)}</b>` : esc(name)}</span><span class="kv__v ${isNext ? '' : 'dim'}" style="font-weight:${isNext ? 600 : 400}">${esc(whenLabel(d.date))}</span></div>`;
+  const when = d.due || d.date;
+  const moved = d.due && d.due > d.date;
+  return `<div class="kv"><span class="kv__k ${isNext ? '' : 'dim'}">${isNext ? `<b>${esc(name)}</b>` : esc(name)}</span><span class="kv__v ${isNext ? '' : 'dim'}" style="font-weight:${isNext ? 600 : 400}">${esc(whenLabel(when))}${moved && relDays(d.date) >= 0 ? ` <span class="tiny dim" style="font-weight:400">(was ${esc(fmtDate(d.date))})</span>` : ''}</span></div>`;
 }
 
 /**
@@ -263,11 +265,11 @@ function testWeekCard(st, week, active) {
   }
   const next = week.next;
   const name = LIFT_LABEL[next.lift];
-  const due = relDays(next.date) <= 0;
+  const due = relDays(next.due || next.date) <= 0;
   const testing = active && active.phase === 'test';
   const action = testing ? '' : due
     ? `<button class="btn btn--primary btn--block" style="margin-top:12px" data-testnext="${next.lift}">${icon('trophy')} Start the ${esc(name.toLowerCase())} test</button>`
-    : `<p class="small muted" style="margin-top:10px">Rest until then. Squat and deadlift want two clear days between them, and a single taken tired measures the tiredness.</p>
+    : `<p class="small muted" style="margin-top:10px">Rest until then. ${next.lift === 'bench' ? 'One clear day after a test is enough before bench' : 'Squat and deadlift want two clear days between them'}, and a single taken tired measures the tiredness. If a test slips, the days after it move with it.</p>
        <button class="btn btn--bare btn--block" style="margin-top:4px" data-test>Test it today anyway</button>`;
   return `<div class="card card--accent">
     <div class="eyebrow" style="color:var(--accent);margin-bottom:8px">Test week · ${week.count} of ${week.days.length} done</div>

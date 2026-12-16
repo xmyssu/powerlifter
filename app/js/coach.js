@@ -1033,6 +1033,25 @@ export function testPromotion(state, { today = todayISO() } = {}) {
 const HEAVY_SYSTEMIC = new Set(['squat', 'deadlift']);
 
 /**
+ * The earliest day a lift can be tested, as a day number, given the last test
+ * of anything (`prev`) and the last squat or deadlift (`lastHeavy`): two clear
+ * days between squat and deadlift, one between anything else. Null for "none
+ * yet". The plan lays a week out with it, and the week re-lays what is left
+ * with it when a test slips.
+ */
+function earliestTestDay(lift, prev, lastHeavy) {
+  if (prev == null) return 0;
+  if (HEAVY_SYSTEMIC.has(lift) && lastHeavy != null) return Math.max(prev + 1, lastHeavy + 3);
+  return prev + 2;
+}
+
+function isoPlus(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+/**
  * Lay three test days out over a calendar.
  *
  * Two rules, both from what the lift costs rather than from a schedule template:
@@ -1059,21 +1078,15 @@ export function planTestBlock(state, { lifts = ['squat', 'bench', 'deadlift'], s
     return gapOf(b) - gapOf(a);        // more marginal first
   });
 
-  const addDays = (iso, n) => {
-    const [y, m, d] = iso.split('-').map(Number);
-    const dt = new Date(y, m - 1, d + n);
-    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  };
+  const addDays = isoPlus;
 
   const placed = [];
-  let offset = 0;
+  let prev = null;
+  let lastHeavy = null;
   for (const lift of order) {
-    if (placed.length) {
-      const lastHeavy = [...placed].reverse().find((p) => HEAVY_SYSTEMIC.has(p.lift));
-      const need = HEAVY_SYSTEMIC.has(lift) && lastHeavy ? 2 : 1;   // rest days between
-      const from = HEAVY_SYSTEMIC.has(lift) && lastHeavy ? lastHeavy.offset : placed[placed.length - 1].offset;
-      offset = Math.max(offset + 1, from + need + 1);
-    }
+    const offset = earliestTestDay(lift, prev, lastHeavy);
+    prev = offset;
+    if (HEAVY_SYSTEMIC.has(lift)) lastHeavy = offset;
     const m = ms.find((x) => x.lift === lift);
     placed.push({
       lift, offset, date: addDays(start, offset),
@@ -1111,6 +1124,13 @@ export const TEST_WEEK_DAYS = 21;
  * nothing has to be kept in step by hand. A lift tested more than once counts
  * its latest day.
  *
+ * Each lift still to do gets a `due` date: its planned day, unless a test
+ * that slipped (or today, for one that is overdue) pushes it later by the
+ * same spacing the plan was laid out with (`earliestTestDay`). A deadlift
+ * done a day late moves the squat after it a day, and the bench after that.
+ * Nothing is pulled earlier than planned, and nothing is stored: the dates
+ * follow the log, so a discarded test moves them back.
+ *
  * Returns null when there is no test week, or one that has gone stale.
  */
 export function testWeekStatus(state, { today = todayISO() } = {}) {
@@ -1138,6 +1158,24 @@ export function testWeekStatus(state, { today = todayISO() } = {}) {
     }
     return { ...d, done };
   });
+  // Spacing is counted from what was actually done, whatever order it went in.
+  const at = (iso) => daysBetween(tw.start, iso);
+  let prev = null;
+  let lastHeavy = null;
+  for (const d of days) {
+    if (!d.done) continue;
+    const n = at(d.done.date);
+    prev = prev == null ? n : Math.max(prev, n);
+    if (HEAVY_SYSTEMIC.has(d.lift)) lastHeavy = lastHeavy == null ? n : Math.max(lastHeavy, n);
+  }
+  const now = at(today);
+  for (const d of days) {
+    if (d.done) continue;
+    const n = Math.max(at(d.date), now, earliestTestDay(d.lift, prev, lastHeavy));
+    d.due = isoPlus(tw.start, n);
+    prev = n;
+    if (HEAVY_SYSTEMIC.has(d.lift)) lastHeavy = n;
+  }
   const next = days.find((d) => !d.done) || null;
   const doneDates = days.filter((d) => d.done).map((d) => d.done.date).sort();
   return {
