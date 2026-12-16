@@ -4686,6 +4686,107 @@ hr('34. Projection, bodyweight, DOTS and plateaus');
   eq(liftPlateaus(store.getState(), { today: step('2026-08-01', 19 * 7 + 40) }).length, 0, 'nor is a lift you have not trained for a month');
 }
 
+hr('35. A block switch keeps the estimate');
+{
+  const { TEMPLATES } = await import('./templates.js');
+  const LIFT3 = ['squat', 'bench', 'deadlift'];
+
+  // What makes reading across programs safe inside one: no program has two
+  // measuring slots doing the same job on a lift, so each job is one slot.
+  for (const tpl of Object.values(TEMPLATES)) {
+    const probe = { program: buildProgram({ templateId: tpl.id }), sessions: [], profile: { units: 'kg' } };
+    for (const lift of LIFT3) {
+      const jobs = [];
+      for (const d of tpl.days) for (const sl of d.slots) {
+        if (sl.lift !== lift || sl.exercise || isSubmaximalSlot(probe, sl.key)) continue;
+        jobs.push(`${sl.slotType}|${d.role}`);
+      }
+      eq(new Set(jobs).size, jobs.length, `${tpl.id}: one measuring slot per job on the ${lift}`);
+    }
+  }
+
+  const EX = { squat: 'back-squat-low-bar', bench: 'bench-press', deadlift: 'deadlift' };
+  const LIFT_OF = (key) => (key.includes('squat') ? 'squat' : key.includes('bench') ? 'bench' : 'deadlift');
+  const logged = (id, date, templateId, day, slotKey, load, reps, rpe, phase = 'load') => ({
+    id, date, startedAt: `${date}T17:00:00.000Z`, status: 'done', templateId, units: 'kg',
+    cycle: 1, week: 1, day, phase,
+    entries: [{ slotKey, exerciseId: EX[LIFT_OF(slotKey)], targetSets: 3, targetReps: reps, targetRPE: rpe,
+                sets: [0, 1, 2].map(() => ({ load, reps, rpe, done: true })) }],
+  });
+  const start = (templateId) => store.update((s) => {
+    Object.assign(s, store.defaultState());
+    s.onboarded = true;
+    s.profile.units = 'kg';
+    // Estimated, not tested: no ceiling, so the working max is the estimate.
+    s.maxes = { squat: { value: 150, date: '2026-10-01', source: 'estimated' },
+                bench: { value: 100, date: '2026-10-01', source: 'estimated' },
+                deadlift: { value: 170, date: '2026-10-01', source: 'estimated' } };
+    s.program = buildProgram({ templateId, startDate: '2026-11-17' });
+  });
+  const I = ADVANCED_INTENSIFICATION.id;
+  const A = ADVANCED_ACCUMULATION.id;
+
+  // Three weeks of intensification, then its deload.
+  start(I);
+  store.update((s) => {
+    s.sessions = [
+      logged('i1', '2026-11-22', I, 5, 'i5_squat', 140, 4, 8),
+      logged('i2', '2026-11-22', I, 5, 'i5_dead', 165, 4, 8),
+      logged('i3', '2026-11-28', I, 5, 'i5_squat', 145, 4, 8),
+      logged('i4', '2026-11-28', I, 5, 'i5_dead', 170, 4, 8),
+      // Technique and primer work, heavy on paper: it measures nothing.
+      logged('i5', '2026-12-03', I, 3, 'i3_squat', 150, 3, 6),
+      logged('i6', '2026-12-06', I, 5, 'i5_squat', 147.5, 4, 8),
+      logged('i7', '2026-12-06', I, 5, 'i5_dead', 172.5, 4, 8),
+      logged('i8', '2026-12-07', I, 6, 'i6_squat', 150, 1, 5),
+      logged('i9', '2026-12-13', I, 5, 'i5_squat', 125, 2, 6, 'deload'),
+    ];
+  });
+  const squatThen = bestEstimateFor(store.getState(), 'squat');
+  const deadThen = bestEstimateFor(store.getState(), 'deadlift');
+  near(squatThen, e1RM(147.5, 4, 8), 'intensification: the squat estimate is its best strength day', 0.01);
+
+  store.update((s) => { switchProgram(s, A, { today: '2026-12-16' }); });
+  const st1 = store.getState();
+  near(bestEstimateFor(st1, 'squat'), squatThen, 'switched to accumulation, the squat estimate is still the intensification one', 0.001);
+  near(bestEstimateFor(st1, 'deadlift'), deadThen, 'and the deadlift\'s, though it moves from day 5 to day 6', 0.001);
+  const wm = workingMaxDetail(st1, 'squat', { today: '2026-12-16' });
+  eq(wm.basis, 'estimate', 'the working max is built from it, not from the recorded 150');
+  const d5 = store.asOf('2026-12-16', () => startSession(st1, { cycle: 1, week: 1, day: 5, phase: 'load' }));
+  const sq = d5.entries.find((e) => e.slotKey === 'a5_squat');
+  near(sq.plannedLoad, wm.value * 0.825, 'and day 5\'s squat is 82.5% of it', 2.5);
+  ok(sq.plannedLoad > 150 * 0.825 + 2.5, 'which is above what the recorded max alone would give', `got ${sq.plannedLoad}`);
+
+  // Three strength days into the new block, its own work is the whole window.
+  store.update((s) => {
+    s.sessions.push(
+      logged('a1', '2026-12-20', A, 5, 'a5_squat', 135, 5, 8),
+      logged('a2', '2026-12-27', A, 5, 'a5_squat', 135, 5, 8),
+      logged('a3', '2027-01-03', A, 5, 'a5_squat', 137.5, 5, 8),
+    );
+  });
+  near(bestEstimateFor(store.getState(), 'squat'), e1RM(137.5, 5, 8), 'three accumulation strength days later, the old block is out of the window', 0.01);
+
+  // And back again: intensification starts from accumulation's last word.
+  const accEnd = bestEstimateFor(store.getState(), 'squat');
+  store.update((s) => { switchProgram(s, I, { today: '2027-01-11' }); });
+  near(bestEstimateFor(store.getState(), 'squat'), accEnd, 'switching back reads accumulation, not intensification\'s older days', 0.001);
+
+  // Graduating: the four-day's strength-day squat carries into the advanced block.
+  start(INTERMEDIATE_PL.id);
+  store.update((s) => {
+    s.sessions = [
+      logged('f1', '2026-09-24', INTERMEDIATE_PL.id, 3, 'd3_squat', 130, 5, 8),
+      logged('f2', '2026-10-01', INTERMEDIATE_PL.id, 3, 'd3_squat', 132.5, 5, 8),
+      logged('f3', '2026-10-07', INTERMEDIATE_PL.id, 2, 'd2_squat', 140, 3, 5),
+    ];
+  });
+  const fourDay = bestEstimateFor(store.getState(), 'squat');
+  near(fourDay, e1RM(132.5, 5, 8), 'four-day: the strength-day squat, not the technique day', 0.01);
+  store.update((s) => { switchProgram(s, A, { today: '2026-10-26' }); });
+  near(bestEstimateFor(store.getState(), 'squat'), fourDay, 'and it carries into the accumulation block', 0.001);
+}
+
 /* ======================================================================
    done
    ====================================================================== */

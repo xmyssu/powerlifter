@@ -600,6 +600,40 @@ export function slotE1RMDetail(state, slotKey, { lookback = 6, window = 3, since
 }
 
 /**
+ * `slotE1RMDetail` over several slot keys read as one slot: their sessions in
+ * the order they were logged, the same exclusions, the same window.
+ */
+function keysE1RMDetail(state, keys, { lookback = 6, window = 3, since = null } = {}) {
+  const hist = historyOf(state, (e) => keys.has(e.slotKey))
+    .filter((h) => h.phase !== 'deload' && h.phase !== 'meetWeek')
+    .filter((h) => !since || h.date >= since)
+    .slice(-lookback);
+  return estimateFrom(hist, window);
+}
+
+/**
+ * The slot keys, in every program, that do the job this slot does: the same
+ * lift as the lift itself, on the same kind of day (`slotKind`). The strength-day
+ * squat of the accumulation block is `a5_squat`, of the intensification block
+ * `i5_squat` and of the four-day week `d3_squat`; read together they are one
+ * record of strength-day squats, whichever program was running.
+ */
+function sameJobKeys(day, slot) {
+  const id = `${slot.key}|${slotKind(day, slot)}`;
+  if (!SAME_JOB.has(id)) {
+    const kind = slotKind(day, slot);
+    const keys = new Set([slot.key]);
+    for (const [key, c] of SLOT_REGISTRY) {
+      if (!c.program || c.slot.lift !== slot.lift || (c.slot.exercise || null) !== (slot.exercise || null)) continue;
+      if (slotKind(c.day, c.slot) === kind) keys.add(key);
+    }
+    SAME_JOB.set(id, keys);
+  }
+  return SAME_JOB.get(id);
+}
+const SAME_JOB = new Map();
+
+/**
  * The same estimate for an exercise, from every slot and program it was done in.
  *
  * This is what a variation's suggested weight comes from (`variationSuggestion`).
@@ -931,6 +965,17 @@ export function singleSinceFor(state, lift) {
  * or after that date still compete on value, the same way as before: a lifter
  * who tests at 150 and then triples 130 at RPE 8 a fortnight later has trained
  * since, and the newer triple is allowed to say so.
+ *
+ * **A block switch does not reset the record.** Each measuring slot is read
+ * together with the slots that do the same job in the other programs
+ * (`sameJobKeys`), so the accumulation block's strength-day squat starts from
+ * the intensification block's strength-day squats, not from whatever it last
+ * saw itself. Reading the current template's keys alone sent the estimate back
+ * to the block before last on every switch — and on the first switch, with
+ * nothing under the new keys yet, to no estimate at all. Within one program
+ * nothing changes: no template has two measuring slots of the same kind for a
+ * lift, and once the new block has logged its own window the old one is out of
+ * it.
  */
 export function bestEstimateDetail(state, lift) {
   const tpl = templateOf(state.program);
@@ -939,11 +984,11 @@ export function bestEstimateDetail(state, lift) {
   const better = (d, than) => !than || (d.reliable && !than.reliable)
     || (d.reliable === than.reliable && d.value > than.value);
 
-  const trainingKeys = [];
+  const training = [];
   for (const d of tpl.days) {
     for (const slot of d.slots) {
       if (slot.lift !== lift || isSubmaximalWork(d, slot)) continue;
-      trainingKeys.push(slot.key);
+      training.push(sameJobKeys(d, slot));
     }
   }
   const singleKeys = [
@@ -956,10 +1001,11 @@ export function bestEstimateDetail(state, lift) {
   const since = measuredSingleSince(state, singleKeys);
 
   let best = null;
-  for (const key of [...trainingKeys, ...singleKeys]) {
-    const d = slotE1RMDetail(state, key, { since });
-    if (d?.value && better(d, best)) best = d;
-  }
+  const readings = [
+    ...training.map((keys) => keysE1RMDetail(state, keys, { since })),
+    ...singleKeys.map((key) => slotE1RMDetail(state, key, { since })),
+  ];
+  for (const d of readings) if (d?.value && better(d, best)) best = d;
   return best;
 }
 

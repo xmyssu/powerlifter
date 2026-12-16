@@ -28,7 +28,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.17.0';
+const APP_VERSION = '1.17.1';
 
 /* ---- routing ---------------------------------------------------------- */
 
