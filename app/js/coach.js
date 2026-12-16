@@ -1509,6 +1509,79 @@ function daysBetween(a, b) {
 }
 
 /* ======================================================================
+   Plateaus — a lift that has stopped moving across blocks
+   ====================================================================== */
+
+/** No new high in this many days is a plateau, not a slow patch. */
+export const PLATEAU_DAYS = 56;
+/** A new best has to clear the old one by this much to count as moving. */
+const PLATEAU_MARGIN = 0.01;
+/** How far back the old best may sit. Older than this is a different lifter. */
+const PLATEAU_LOOKBACK_DAYS = 150;
+
+const LIFT_LABEL = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift' };
+
+/**
+ * Lifts whose estimate has not made a new high in `PLATEAU_DAYS`.
+ *
+ * The stall rules (`program.js`) watch one slot inside one cycle: two short
+ * sessions running. They cannot see a lift that completes every set, cycle
+ * after cycle, while its estimate sits still — every block restarts from the
+ * working max, so the wave resets before a stall can show. This reads the same
+ * estimates the Progress chart does, from the sets its stats trust (no deload,
+ * no technique or primer work, nothing above six reps), and compares the best of
+ * the last eight weeks with the best before them.
+ *
+ * Needs two trusted readings before the window, three inside it, and one in the
+ * last three weeks, so a layoff or a new lifter never reads as a plateau.
+ */
+export function liftPlateaus(state, { today = todayISO() } = {}) {
+  const out = [];
+  for (const lift of ['squat', 'bench', 'deadlift']) {
+    const pts = strengthTrend(state, lift).filter((p) => !p.deload && !p.submax && !p.estimatedFromHighReps
+      && p.date <= today && daysBetween(p.date, today) <= PLATEAU_LOOKBACK_DAYS);
+    const old = pts.filter((p) => daysBetween(p.date, today) > PLATEAU_DAYS);
+    const recent = pts.filter((p) => daysBetween(p.date, today) <= PLATEAU_DAYS);
+    if (old.length < 2 || recent.length < 3) continue;
+    if (daysBetween(recent[recent.length - 1].date, today) > 21) continue;
+    // The old best, and the first day it was reached.
+    const peak = old.reduce((a, b) => (b.value > a.value + 1e-9 ? b : a), old[0]);
+    const best = recent.reduce((a, b) => (b.value > a.value + 1e-9 ? b : a), recent[0]);
+    if (best.value > peak.value * (1 + PLATEAU_MARGIN)) continue;
+    out.push({
+      lift,
+      since: peak.date,
+      then: peak.value,
+      best: best.value,
+      bestDate: best.date,
+      weeks: Math.floor(daysBetween(peak.date, today) / 7),
+    });
+  }
+  return out;
+}
+
+/** The Today notice for a plateau, unless the lifter has snoozed it. */
+function plateauInsights(state, today = todayISO()) {
+  const snoozed = state.settings?.plateauSnooze || {};
+  const units = state.profile?.units || 'kg';
+  return liftPlateaus(state, { today })
+    .filter((p) => !(typeof snoozed[p.lift] === 'string' && today < snoozed[p.lift]))
+    .map((p) => {
+      const name = LIFT_LABEL[p.lift];
+      return {
+        kind: 'plateau', priority: 3, lift: p.lift,
+        title: `${name} hasn't moved since ${fmtDate(p.since)}`,
+        text: `Your best ${name.toLowerCase()} estimate on ${fmtDate(p.since)} was ${fmtMax(p.then)} ${units}. `
+          + `In the ${p.weeks} weeks since, the best has been ${fmtMax(p.best)} (${fmtDate(p.bestDate)}). `
+          + 'Every set done and nothing gained is a plateau, and the program will not change course on its own. '
+          + 'Worth trying, one at a time: check your RPE calls on this lift are honest, since a habit of calling an 8 a 9 keeps the weights low; '
+          + 'add a set to its strength-day work next block; swap the variation that supports it for one aimed at where the lift fails; '
+          + 'or take a test day, because an estimate built from RPE can trail strength that is already there.',
+      };
+    });
+}
+
+/* ======================================================================
    RPE calibration — does what you call an 8 weigh what an 8 weighs?
    ====================================================================== */
 
@@ -1762,6 +1835,8 @@ export function activeInsights(state) {
 
   const calibration = calibrationInsight(state);
   if (calibration) out.push(calibration);
+
+  if (!program.peak) out.push(...plateauInsights(state));
 
   const peak = peakStatus(state);
   if (peak) out.push(...meetInsights(state, peak));

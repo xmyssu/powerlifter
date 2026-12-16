@@ -971,6 +971,160 @@ hr('18. Upsert against a fake sheet');
   eq(sh.calls.set - again.set, 1, 'one changed row is one write');
 }
 
+/* ======================================================================
+   19. The morning weigh-in, from the app
+   ====================================================================== */
+hr('19. Weigh-ins on the wire');
+{
+  seed([]);
+  store.update((s) => {
+    s.bodyweightLog = [
+      { date: ago(9), value: 94.0 }, { date: ago(3), value: 93.8 }, { date: ago(2), value: 93.6 },
+      { date: ago(1), value: 93.5 }, { date: ago(0), value: 93.4 },
+    ];
+  });
+  const cards = sync.weighInCards(store.getState(), { today: ago(0) });
+  eq(cards.map((c) => c.date).join(), `${ago(1)},${ago(0)}`, 'only today\'s and yesterday\'s weigh-ins are offered to the channel');
+  eq(cards[1].kg, 93.4, 'in kilos');
+  near(cards[1].avg7, (93.8 + 93.6 + 93.5 + 93.4) / 4, 'with the week\'s average as of that morning', 0.006);
+  near(cards[0].avg7, (93.8 + 93.6 + 93.5) / 3, 'yesterday\'s card is yesterday\'s average, not today\'s', 0.006);
+  ok(cards.every((c) => c.unit === 'kg' && 'perWeek' in c && 'prevAvg7' in c), 'carrying the trend fields the script prints');
+
+  sent = null;
+  eq(store.getState().sync.queue.length, 0, 'no session is waiting');
+  const res = await sync.requestWeighInPush();
+  ok(res.ok && sent, 'a weigh-in pushes on its own, with nothing in the queue');
+  eq(sent.body.weighIns.length, 2, 'carrying the recent weigh-ins');
+  eq(sent.body.bodyweight.length, 5, 'and the whole log for the sheet');
+  eq(store.getState().sync.pendingWeigh, false, 'the flag clears once the push lands');
+  sent = null;
+  const quiet = await sync.flush({});
+  ok(quiet.skipped === 'nothing-queued' && !sent, 'and with it cleared, an ordinary flush has nothing to send');
+
+  httpBody = '<html><body>Sign in</body></html>';
+  const bad = await sync.requestWeighInPush();
+  ok(!bad.ok, 'a push that fails');
+  ok(!!store.getState().sync.pendingWeigh, 'leaves the weigh-in waiting for the next one');
+  httpBody = null;
+  store.update((s) => { s.sync.nextAttemptAt = null; s.sync.failures = 0; });
+  const retry = await sync.flush({});
+  ok(retry.ok && sent?.body.weighIns.length === 2, 'which sends it');
+  eq(store.getState().sync.pendingWeigh, false, 'and clears it');
+
+  store.update((s) => { s.settings.publicBodyweight = false; });
+  await sync.flush({ force: true });
+  eq(sent.body.public.bodyweight.length, 0, 'switched off, the public page gets no bodyweight');
+  eq(sent.body.bodyweight.length, 5, 'while the private sheet still gets all of it');
+  store.update((s) => { s.settings.publicBodyweight = true; });
+  await sync.flush({ force: true });
+  eq(sent.body.public.bodyweight.length, 5, 'and back on, it does');
+}
+
+/* ======================================================================
+   20. The weight channel, in the script
+   ====================================================================== */
+hr('20. Weigh-ins posted to their own channel');
+{
+  const { readFileSync } = await import('node:fs');
+  const { createHash } = await import('node:crypto');
+  const vm = await import('node:vm');
+  const gs = readFileSync(new URL('../../server/appsscript/Code.gs', import.meta.url), 'utf8');
+
+  // A sheet that can hold a Date in a cell, as Sheets does with "2026-12-15".
+  function fakeSheet(rows) {
+    const vals = rows.map((r) => [...r]);
+    const width = () => Math.max(0, ...vals.map((r) => r.length));
+    return {
+      vals,
+      getLastRow: () => vals.length,
+      getLastColumn: () => width(),
+      setFrozenRows() {},
+      appendRow(r) { vals.push([...r]); },
+      getRange(row, col, nr = 1, nc = 1) {
+        const at = (i, j) => { while (vals.length < row + i) vals.push([]); return [row - 1 + i, col - 1 + j]; };
+        return {
+          getValues() { return Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => { const [a, b] = at(i, j); return vals[a][b] ?? ''; })); },
+          getFormulas() { return Array.from({ length: nr }, () => Array.from({ length: nc }, () => '')); },
+          setValues(v) { v.forEach((r, i) => r.forEach((x, j) => { const [a, b] = at(i, j); vals[a][b] = x; })); },
+          setValue(x) { const [a, b] = at(0, 0); vals[a][b] = x; },
+        };
+      },
+    };
+  }
+  const sheets = {};
+  const props = { DISCORD_WEIGHT_WEBHOOK_URL: 'https://discord.com/api/webhooks/1/abc' };
+  const calls = [];
+  let nextId = 100;
+  const ctx = vm.createContext({
+    SpreadsheetApp: { getActiveSpreadsheet: () => ({
+      getSheetByName: (n) => sheets[n] || null,
+      insertSheet: (n) => (sheets[n] = fakeSheet([])),
+      getSpreadsheetTimeZone: () => 'UTC',
+    }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null }) },
+    Utilities: {
+      formatDate: (d, tz, f) => d.toISOString().slice(0, 10),
+      computeDigest: (alg, text) => Array.from(createHash('md5').update(text, 'utf8').digest()),
+      DigestAlgorithm: { MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
+    },
+    UrlFetchApp: { fetch: (url, opts) => {
+      calls.push({ url, method: opts.method, body: JSON.parse(opts.payload) });
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ id: String(nextId++) }) };
+    } },
+  });
+  vm.runInContext(gs, ctx);
+  const cols = vm.runInContext('SCHEMA.bodyweight.cols', ctx);
+  ok(['discordPostedAt', 'discordMessageId', 'discordHash'].every((c) => cols.includes(c)), 'the bodyweight tab keeps the channel\'s bookkeeping');
+
+  const isoDay = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+  const card = (date, value, extra = {}) => ({ date, value, unit: 'kg', kg: value, avg7: 93.6, prevAvg7: 94.0, perWeek: -0.3, entries: 9, spark: '▇▆▅▄', ...extra });
+
+  ctx.upsert_('bodyweight', [{ date: isoDay(30), value: 95 }, { date: isoDay(1), value: 93.5 }, { date: isoDay(0), value: 93.4 }]);
+  eq(ctx.postWeighIns_([card(isoDay(1), 93.5), card(isoDay(0), 93.4)]), 2, 'today\'s and yesterday\'s weights are posted');
+  eq(calls.length, 2, 'one message each');
+  ok(calls.every((c) => c.url === 'https://discord.com/api/webhooks/1/abc?wait=true'), 'to the weight channel\'s webhook, asking for the message back');
+  ok(/93\.4 kg/.test(calls[1].body.embeds[0].title), 'the weight is the title');
+  ok(/7-day average \*\*93\.6 kg\*\*/.test(calls[1].body.embeds[0].description), 'with the week\'s average under it');
+  ok(/−0\.4 on the week before/.test(calls[1].body.embeds[0].description), 'and its change on the week before');
+  ok(/−0\.30 kg a week/.test(calls[1].body.embeds[0].description), 'and the four-week trend');
+  ok(calls.every((c) => c.body.allowed_mentions && c.body.allowed_mentions.parse.length === 0), 'and it can never ping anyone');
+
+  const sh = sheets.bodyweight;
+  const ci = (c) => sh.vals[0].indexOf(c);
+  const rowFor = (d) => sh.vals.find((r) => r[ci('date')] === d);
+  ok(rowFor(isoDay(0))[ci('discordMessageId')] === '101', 'the message id is kept with the day');
+
+  calls.length = 0;
+  ctx.upsert_('bodyweight', [{ date: isoDay(1), value: 93.5 }, { date: isoDay(0), value: 93.4 }]);
+  eq(rowFor(isoDay(0))[ci('discordMessageId')], '101', 'a resend of the rows does not wipe it');
+  eq(ctx.postWeighIns_([card(isoDay(1), 93.5), card(isoDay(0), 93.4)]), 0, 'the same weights again post nothing');
+  eq(calls.length, 0, 'not a single request');
+
+  ctx.upsert_('bodyweight', [{ date: isoDay(0), value: 93.2 }]);
+  eq(ctx.postWeighIns_([card(isoDay(0), 93.2)]), 1, 'a corrected weight');
+  eq(calls.length, 1, 'is one request');
+  eq(calls[0].method, 'patch', 'that edits the message already there');
+  ok(/\/messages\/101$/.test(calls[0].url), 'that one, by its id');
+
+  calls.length = 0;
+  eq(ctx.postWeighIns_([card(isoDay(30), 95)]), 0, 'a month-old weigh-in is never posted');
+  eq(rowFor(isoDay(30))[ci('discordPostedAt')], 'backfill', 'and is marked so it is never considered again');
+  eq(ctx.postWeighIns_([card(isoDay(5), 94)]), 0, 'a date with no row is skipped rather than posted unstamped');
+  eq(calls.length, 0, 'so neither reached Discord');
+
+  // Sheets hands "2026-12-15" back as a Date; the row must still be found.
+  const dateKey = isoDay(2);
+  sh.vals.push([new Date(`${dateKey}T00:00:00Z`), 93.6, 'kg']);
+  const n = sh.vals.length;
+  ctx.upsert_('bodyweight', [{ date: dateKey, value: 93.7 }]);
+  eq(sh.vals.length, n, 'a day stored as a date is updated in place, not appended again');
+  eq(sh.vals[n - 1][ci('value')], 93.7, 'with the new weight');
+
+  delete props.DISCORD_WEIGHT_WEBHOOK_URL;
+  eq(ctx.postWeighIns_([card(isoDay(0), 93.0)]), 0, 'without the property nothing is posted');
+  eq(calls.length, 0, 'at all');
+}
+
 
 console.log(`\n\x1b[1m${fail ? '\x1b[31mFAILED' : '\x1b[32mPASSED'}\x1b[0m  ${pass} passed, ${fail} failed`);
 if (problems.length) {

@@ -23,6 +23,7 @@ import { templateOf, slotHistory, entryStalled, loadOptsFor, isSubmaximalSlot, g
 import { POST_MEET } from './templates.js';
 import { strengthTrend } from './coach.js';
 import { nameOf } from './exercises.js';
+import { weighIns, bodyTrend, addDaysISO } from './body.js';
 
 /** Bumped when the payload shape changes in a way the script must know about. */
 export const PROTOCOL = 1;
@@ -35,7 +36,7 @@ export const PROTOCOL = 1;
  * nothing rather than an error. The connection test compares this against what
  * the script reports so a stale paste is diagnosable instead of mysterious.
  */
-export const EXPECTED_SCRIPT_VERSION = 7;
+export const EXPECTED_SCRIPT_VERSION = 8;
 
 const TIMEOUT_MS = 25000;
 /** One coach round trip: the script waits on the model, which can think for a while. */
@@ -116,6 +117,24 @@ export function enqueueAll() {
   return pendingCount();
 }
 
+/**
+ * A weigh-in is waiting to reach the weight channel.
+ *
+ * Weigh-ins are not sessions, so they never enter the queue. A flag is enough:
+ * every push carries the last two days' weigh-ins (`weighInCards`) and the
+ * script posts each date once, so all the flag has to do is make a push happen
+ * when there is no session to send. It holds the time it was raised, so a
+ * second weigh-in typed while the first push is in flight is not cleared by it.
+ */
+export function requestWeighInPush() {
+  const at = new Date().toISOString();
+  store.update((s) => { s.sync.pendingWeigh = at; }, { silent: true });
+  emit();
+  return flush({ reason: 'weigh-in' });
+}
+
+export function weighInPending() { return !!config().pendingWeigh; }
+
 function dequeue(ids) {
   const done = new Set(ids);
   store.update((s) => { s.sync.queue = s.sync.queue.filter((id) => !done.has(id)); }, { silent: true });
@@ -141,7 +160,7 @@ export function flush({ force = false, reason = '' } = {}) {
   if (!force && c.nextAttemptAt && Date.now() < new Date(c.nextAttemptAt).getTime()) {
     return Promise.resolve({ ok: false, skipped: 'backoff' });
   }
-  if (!force && !c.queue.length) return Promise.resolve({ ok: true, skipped: 'nothing-queued' });
+  if (!force && !c.queue.length && !c.pendingWeigh) return Promise.resolve({ ok: true, skipped: 'nothing-queued' });
 
   inFlight = run(reason).finally(() => { inFlight = null; });
   return inFlight;
@@ -150,11 +169,14 @@ export function flush({ force = false, reason = '' } = {}) {
 async function run(reason) {
   const st = store.getState();
   const ids = [...st.sync.queue];
+  const weigh = st.sync.pendingWeigh || null;
   patch({ syncing: true });
 
   try {
     const res = await post(buildPayload(st, ids, reason), { timeoutMs: PUSH_TIMEOUT_MS });
     dequeue(ids);
+    // Cleared only if no newer weigh-in was typed while this push was out.
+    if (weigh && config().pendingWeigh === weigh) patch({ pendingWeigh: false });
     patch({
       syncing: false,
       lastSyncAt: new Date().toISOString(),
@@ -231,6 +253,7 @@ export async function test() {
       ok: true,
       sheetUrl: res.sheetUrl || null,
       discord: !!res.discordConfigured,
+      weightDiscord: !!res.weightDiscordConfigured,
       publish: !!res.publishConfigured,
       coach: !!res.coachConfigured,
       library: Array.isArray(res.library) ? res.library : [],
@@ -329,6 +352,7 @@ function buildPayload(st, ids, reason) {
       reps: st.maxes[lift]?.reps ?? null,
     })).filter((m) => m.value != null),
     discord: sessions.map((ses) => discordCard(st, ses)),
+    weighIns: weighInCards(st),
     weekly: weeklyRollup(st),
     public: publicSnapshot(st),
     snapshot: snapshotJSON(),
@@ -528,6 +552,38 @@ function dashboardURL() {
   } catch (e) {
     return null;
   }
+}
+
+/**
+ * The weigh-ins the weight channel should hear about: today's and yesterday's.
+ *
+ * Every push carries them, and the script posts each date once and edits the
+ * message if the weight is corrected — so a post that failed is retried by the
+ * next sync, a weight typed twice is one message, and switching sync on never
+ * replays months of mornings. Each card carries the trend as of its own date, so
+ * a later weigh-in does not rewrite an earlier day's message.
+ */
+export function weighInCards(st, { today = store.todayISO() } = {}) {
+  const units = st.profile.units;
+  const kgOf = (v) => (v == null ? null : round1(convertLoad(v, units, 'kg')));
+  const from = addDaysISO(today, -1);
+  const all = weighIns(st);
+  return all.filter((b) => b.date >= from && b.date <= today).map((b) => {
+    const t = bodyTrend(st, { today: b.date });
+    const last14 = all.filter((x) => x.date <= b.date && x.date > addDaysISO(b.date, -14)).map((x) => x.value);
+    return {
+      date: b.date,
+      value: b.value,
+      unit: units,
+      kg: kgOf(b.value),
+      avg7: t?.avg7 ?? null,
+      prevAvg7: t?.prevAvg7 ?? null,
+      perWeek: t?.perWeek ?? null,
+      entries: t?.entries ?? 1,
+      spark: last14.length >= 3 ? sparkline(last14) : null,
+      url: dashboardURL(),
+    };
+  });
 }
 
 /** Squares matching the dashboard's series colours, so the two surfaces agree. */
@@ -830,7 +886,11 @@ export function publicSnapshot(st) {
     prs: prTable(st, done),
     lastSession: done.length ? sessionDetail(st, done[done.length - 1]) : null,
     sessions: done.map((ses) => sessionSummary(st, ses)),
-    bodyweight: (st.bodyweightLog || []).slice().sort(byDate).map((b) => ({ date: b.date, kg: kg(b.value) })),
+    // On unless switched off in Settings: the dashboard is a page anyone with
+    // the link can open, and a weight logged every morning says a lot.
+    bodyweight: st.settings?.publicBodyweight !== false
+      ?(st.bodyweightLog || []).slice().sort(byDate).map((b) => ({ date: b.date, kg: kg(b.value) }))
+      : [],
   };
 }
 
@@ -1032,11 +1092,11 @@ export function watch() {
   if (wired) return;
   wired = true;
 
-  const kick = (reason) => () => { if (pendingCount()) flush({ reason }); };
+  const kick = (reason) => () => { if (pendingCount() || weighInPending()) flush({ reason }); };
 
   window.addEventListener('online', kick('online'));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && pendingCount()) flush({ reason: 'foreground' });
+    if (document.visibilityState === 'visible' && (pendingCount() || weighInPending())) flush({ reason: 'foreground' });
   });
   // Not on the first paint's critical path.
   setTimeout(kick('startup'), 2000);

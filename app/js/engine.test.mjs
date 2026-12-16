@@ -4518,6 +4518,175 @@ hr('33. Barbell variations get a suggested weight');
 }
 
 /* ======================================================================
+   34. Where the plan takes the maxes, the morning weight, DOTS, plateaus
+
+   The projection runs the real engine forward on a copy of the log, so the
+   thing to pin is that it is a copy (nothing real moves, the clock comes
+   back), that it follows the book's block order from wherever the program
+   is, and that its numbers are the engine's own: the estimate at a block's
+   end is the e1RM of the last heavy sets it prescribed.
+   ====================================================================== */
+hr('34. Projection, bodyweight, DOTS and plateaus');
+{
+  const { projectBlocks, projectionFor, projectionCached, canProject } = await import('./projection.js');
+  const B = await import('./body.js');
+  const { liftPlateaus } = await import('./coach.js');
+
+  // The engine's clock.
+  const real = store.todayISO();
+  eq(store.asOf('2030-01-02', () => store.todayISO()), '2030-01-02', 'asOf moves the engine\'s today inside it');
+  eq(store.todayISO(), real, 'and puts it back afterwards');
+  try { store.asOf('2030-01-02', () => { throw new Error('boom'); }); } catch (e) { /* expected */ }
+  eq(store.todayISO(), real, 'even when what ran inside it threw');
+  eq(store.asOf('2030-01-02', () => store.todayISO(new Date(2031, 0, 5))), '2031-01-05', 'a date passed in is still just formatted');
+
+  const fresh = (templateId) => store.update((s) => {
+    Object.assign(s, store.defaultState());
+    s.onboarded = true;
+    s.maxes = { squat: { value: 160, date: '2026-11-01', source: 'tested' }, bench: { value: 107.5, date: '2026-11-01', source: 'tested' },
+                deadlift: { value: 185, date: '2026-11-01', source: 'tested' } };
+    s.program = buildProgram({ templateId, startDate: '2026-12-16' });
+  });
+
+  fresh(ADVANCED_ACCUMULATION.id);
+  const st0 = store.getState();
+  const before = JSON.stringify(st0);
+  const pr = projectBlocks(st0, { today: '2026-12-16' });
+  eq(JSON.stringify(store.getState()), before, 'projecting leaves the real log and program exactly as they were');
+  eq(store.todayISO(), real, 'and the clock where it was');
+  eq(pr.blocks.length, 2, 'two blocks ahead');
+  eq(pr.blocks[0].block, 'accumulation', 'the block you are in first');
+  eq(pr.blocks[1].block, 'intensification', 'then the next one in the book\'s order');
+  eq(pr.switchFirst, false, 'nothing to switch first at the top of a block');
+  eq(pr.blocks[0].sessions, 18, 'three six-day weeks');
+  eq(pr.blocks[0].endDate, '2027-01-04', 'ending on the last strength day, with a rest day after every sixth session');
+  ok(pr.blocks.every((b) => ['squat', 'bench', 'deadlift'].every((l) => b.e1rm[l] > 0)), 'an estimate for every lift at the end of each block');
+  {
+    const h = pr.blocks[0].heavy.squat;
+    eq(`${h.sets}x${h.reps}@${h.rpe}`, '3x3@8', 'accumulation ends on three triples at RPE 8 (3x5 less a rep a week)');
+    eq(pr.blocks[0].e1rm.squat, +e1RM(h.load, 3, 8).toFixed(1), 'and its estimate is exactly what those prescribed triples read as');
+    const i = pr.blocks[1].heavy.deadlift;
+    eq(`${i.sets}x${i.reps}`, '3x2', 'intensification ends on the strength day\'s doubles, not the primer singles');
+  }
+  const easy = projectBlocks(st0, { today: '2026-12-16', rpeOffset: -1 });
+  ok(easy.blocks.every((b, k) => ['squat', 'bench', 'deadlift'].every((l) => b.e1rm[l] > pr.blocks[k].e1rm[l])),
+     'every set a point easier ends every block higher');
+  ok(easy.blocks[0].heavy.squat.load === pr.blocks[0].heavy.squat.load, 'on the same weights — the plan does not change, the reading does');
+
+  // Cached until the log moves.
+  const a = projectionFor(st0, { today: '2026-12-16' });
+  ok(a && a.easier.length === 2, 'the screen gets both readings');
+  ok(projectionFor(st0, { today: '2026-12-16' }) === a, 'worked out once');
+  ok(projectionCached(st0, { today: '2026-12-16' }) === a, 'and handed back without running again');
+  eq(projectionCached(st0, { today: '2026-12-17' }), undefined, 'a new day is a new projection');
+
+  // Run the block for real, every set as written, and look again from its end.
+  let date = '2026-12-16';
+  const step = (iso, n) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return store.todayISO(d); };
+  for (let k = 0; k < 18; k++) {
+    store.asOf(date, () => store.update((s) => {
+      const ses = startSession(s, { ...s.program.cursor });
+      ses.date = date;
+      for (const e of ses.entries) {
+        e.sets = e.sets.map((x) => ({ ...x, load: x.load ?? e.plannedLoad, reps: e.targetReps, rpe: e.targetRPE, done: true }));
+      }
+      s.sessions.push(ses);
+      completeSession(s, ses.id);
+    }));
+    date = step(date, (k + 1) % 6 === 0 ? 2 : 1);
+  }
+  const done = store.getState();
+  ok(done.program.pendingAssessment, 'three weeks in, the checklist is waiting');
+  ok(projectionCached(done, { today: '2026-12-16' }) === undefined, 'and the old projection no longer counts');
+  const after = projectBlocks(done, { today: date });
+  eq(after.switchFirst, true, 'with the block finished, the projection says so');
+  eq(after.blocks[0].block, 'intensification', 'and starts with the block that comes next');
+  eq(after.blocks[1].block, 'accumulation', 'then round again');
+  store.asOf(date, () => store.update((s) => { resolveAssessment(s, { dread: false, sleep: false, perf: false, stress: false, pain: false }); }));
+  const cycle2 = store.getState();
+  eq(cycle2.program.cursor.cycle, 2, 'the checklist rolled the block into a second cycle');
+  eq(projectBlocks(cycle2, { today: date }).blocks[0].block, 'intensification',
+     'which the projection treats as the block being over, as the coach does');
+
+  fresh(INTERMEDIATE_PL.id);
+  eq(canProject(store.getState()), false, 'the four-day program has no block order to follow');
+  eq(projectBlocks(store.getState()), null, 'so there is no projection');
+
+  // The morning weigh-in.
+  eq(B.parseBodyweight('93,4', 'kg'), 93.4, 'a decimal comma is a decimal point');
+  eq(B.parseBodyweight(' 93.45 ', 'kg'), 93.5, 'rounded to a tenth');
+  eq(B.parseBodyweight('9.4', 'kg'), null, 'a slipped digit is not a weight');
+  eq(B.parseBodyweight('205', 'lb'), 205, 'pounds have their own range');
+  eq(B.parseBodyweight('', 'kg'), null, 'nothing is nothing');
+  const s1 = store.defaultState();
+  B.logWeighIn(s1, '2026-12-14', 94.1);
+  B.logWeighIn(s1, '2026-12-15', 93.6);
+  B.logWeighIn(s1, '2026-12-15', 93.4);
+  eq(s1.bodyweightLog.length, 2, 'weighing in twice in a day replaces it');
+  eq(s1.bodyweightLog[1].value, 93.4, 'with the second weight');
+  eq(s1.profile.bodyweight, 93.4, 'and the profile follows the newest');
+  B.logWeighIn(s1, '2026-12-01', 95.0);
+  eq(s1.profile.bodyweight, 93.4, 'a weight added for an earlier day does not overwrite today\'s');
+  eq(s1.bodyweightLog[0].date, '2026-12-01', 'and the log stays in date order');
+  B.removeWeighIn(s1, '2026-12-15');
+  eq(s1.profile.bodyweight, 94.1, 'removing the newest hands the profile the one before');
+
+  const s2 = store.defaultState();
+  for (let k = 0; k < 28; k++) B.logWeighIn(s2, step('2026-11-18', k), +(95 - 0.05 * k).toFixed(2));
+  const t = B.bodyTrend(s2, { today: '2026-12-15' });
+  near(t.perWeek, -0.35, 'losing 50 g a day is 0.35 kg a week', 0.005);
+  near(t.avg7, 93.8, 'the week\'s average is its seven mornings', 0.001);
+  near(t.prevAvg7, 94.15, 'and the week before is the seven before those', 0.001);
+  near(t.pctPerWeek, -0.37, 'and as a share of bodyweight', 0.01);
+  eq(B.bodyTrend(s2, { today: '2026-11-17' }), null, 'before the first weigh-in there is no trend');
+  const s3 = store.defaultState();
+  B.logWeighIn(s3, '2026-12-15', 93);
+  B.logWeighIn(s3, '2026-12-14', 93.2);
+  eq(B.bodyTrend(s3, { today: '2026-12-15' }).perWeek, null, 'two mornings are not a slope');
+
+  // DOTS.
+  near(B.dots(450, 93, 'male'), 286.31, 'DOTS for a 450 kg total at 93 kg');
+  near(B.dots(300, 60, 'female'), 332.56, 'and on the women\'s formula');
+  eq(B.dots(450, 93, null), null, 'no formula without a sex');
+  near(B.dotsIn('lb', 450 / 0.45359237, 93 / 0.45359237, 'male'), 286.31, 'pounds are converted before scoring', 0.02);
+  ok(B.dots(450, 230, 'male') === B.dots(450, 210, 'male'), 'bodyweight is clamped to the range the curve was fitted on');
+
+  // A switch of units carries the log with it.
+  store.update((s) => { s.bodyweightLog = [{ date: '2026-12-15', value: 93.4 }]; s.profile.bodyweight = 93.4; });
+  store.update((s) => { convertUnits(s, 'lb'); });
+  near(store.getState().bodyweightLog[0].value, 205.9, '93.4 kg becomes 205.9 lb', 0.001);
+  near(store.getState().profile.bodyweight, 205.9, 'and so does the profile weight', 0.001);
+  store.update((s) => { convertUnits(s, 'kg'); });
+  near(store.getState().bodyweightLog[0].value, 93.4, 'and back', 0.001);
+
+  // Plateaus: a strength-day squat that sits still for months, and one that climbs.
+  const strengthDay = (id, date, load) => ({
+    id, date, startedAt: `${date}T17:00:00.000Z`, status: 'done', templateId: ADVANCED_ACCUMULATION.id, units: 'kg',
+    cycle: 1, week: 1, day: 5, phase: 'load',
+    entries: [{ slotKey: 'a5_squat', exerciseId: 'back-squat-low-bar', targetSets: 3, targetReps: 5, targetRPE: 8,
+                sets: [0, 1, 2].map(() => ({ load, reps: 5, rpe: 8, done: true })) }],
+  });
+  const weekly = (n, loadAt) => Array.from({ length: n }, (_, k) => strengthDay(`p${k}`, step('2026-08-01', k * 7), loadAt(k)));
+  fresh(ADVANCED_ACCUMULATION.id);
+  store.update((s) => { s.sessions = weekly(20, () => 132.5); });
+  const flat = liftPlateaus(store.getState(), { today: step('2026-08-01', 19 * 7 + 2) });
+  eq(flat.map((p) => p.lift).join(), 'squat', 'twenty weeks at the same triples is a plateau');
+  eq(flat[0].since, '2026-08-01', 'dated from the first time the old best was reached');
+  const today2 = step('2026-08-01', 19 * 7 + 2);
+  const insightsOn = store.asOf(today2, () => activeInsights(store.getState()));
+  ok(insightsOn.some((i) => i.kind === 'plateau' && i.lift === 'squat'), 'and Today says so');
+  store.update((s) => { s.settings.plateauSnooze = { squat: step(today2, 3) }; });
+  ok(!store.asOf(today2, () => activeInsights(store.getState())).some((i) => i.kind === 'plateau'), 'until it is hidden');
+  ok(store.asOf(step(today2, 3), () => activeInsights(store.getState())).some((i) => i.kind === 'plateau'), 'and back on the day the snooze runs out');
+  store.update((s) => { s.sessions = weekly(20, (k) => 120 + 2.5 * k); s.settings.plateauSnooze = {}; });
+  eq(liftPlateaus(store.getState(), { today: today2 }).length, 0, 'a squat that keeps climbing is not one');
+  store.update((s) => { s.sessions = weekly(6, () => 132.5); });
+  eq(liftPlateaus(store.getState(), { today: step('2026-08-01', 5 * 7 + 2) }).length, 0, 'six weeks of history is too little to call');
+  store.update((s) => { s.sessions = weekly(20, () => 132.5); });
+  eq(liftPlateaus(store.getState(), { today: step('2026-08-01', 19 * 7 + 40) }).length, 0, 'nor is a lift you have not trained for a month');
+}
+
+/* ======================================================================
    done
    ====================================================================== */
 console.log(`\n\x1b[1m${fail ? '\x1b[31mFAILED' : '\x1b[32mPASSED'}\x1b[0m  ${pass} passed, ${fail} failed`);

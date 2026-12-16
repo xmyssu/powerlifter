@@ -118,6 +118,31 @@ without training, log a session today — even a single set — and it'll post. 
 you'd rather see an old one, clear that session's `discordPostedAt` cell and
 temporarily raise `FRESH_HOURS` at the top of `Code.gs` (then redeploy).
 
+### Morning weight in its own channel
+
+The weight you type into **Morning weight** on the Today screen can go to a
+different channel from the training log, through a second webhook.
+
+1. Make the channel (e.g. `#morning-weight`), then **Edit Channel ›
+   Integrations › Webhooks › New Webhook › Copy Webhook URL**, as above.
+2. **Project Settings › Script properties › Add**:
+   - Property: `DISCORD_WEIGHT_WEBHOOK_URL`
+   - Value: that URL.
+3. This needs script **v8**, so re-paste `Code.gs` and redeploy a new version
+   (see *Keeping `Code.gs` in step with the app* below) if you have not yet.
+
+What it posts: one message per date, with the weight, the 7-day average against
+the week before, the trend over the last four weeks, and a 14-day sparkline
+once there are enough mornings for them. The app pushes as soon as you save a
+weight, and every later sync carries the last two days again, so a weigh-in
+saved offline goes out with the next sync. Saving a different weight for the
+same day edits that day's message instead of posting another one. Only today
+and yesterday are ever posted; older days are marked `backfill` in the
+`bodyweight` tab, like old sessions.
+
+Leave the property unset and weigh-ins still land in the `bodyweight` tab; they
+just are not posted anywhere.
+
 
 ## 6. The public dashboard (optional)
 
@@ -244,7 +269,7 @@ go into the public dashboard file.
 | `sets` | logged set | the raw table; pivot and chart from here |
 | `sessions` | session | volume, avg RPE, duration, bodyweight over time |
 | `readiness` | day | sleep/stress/soreness against performance |
-| `bodyweight` | weigh-in | bodyweight trend |
+| `bodyweight` | weigh-in | bodyweight trend; `discord*` columns are the weight channel's bookkeeping |
 | `maxes` | lift | current working maxes |
 | `snapshots` | sync | audit trail of backups, with a link to the folder |
 
@@ -283,6 +308,7 @@ you like without touching any code.
 | "Bad token." | The token in the app doesn't match `SYNC_TOKEN`. Watch for a trailing space. |
 | "Could not reach the sheet" | Wrong URL, or no connection. The URL must end in `/exec`, not `/dev`. |
 | Rows sync but Discord is silent | `DISCORD_WEBHOOK_URL` isn't set, or that session's `discordPostedAt` already says `backfill` or a timestamp. |
+| Weights sync but the weight channel is silent | `DISCORD_WEIGHT_WEBHOOK_URL` isn't set, the sheet runs a script older than v8, or that date's `discordPostedAt` in `bodyweight` already says `backfill` or a timestamp. |
 | Ask says "Your Apps Script is older than this app" | Re-paste `Code.gs` and redeploy a new version. |
 | "ANTHROPIC_API_KEY is not set" / "The API rejected the key" | Add or fix the key in Script properties. No redeploy needed. |
 | "The coach has hit today's limit" | `ASK_DAILY_LIMIT` reached. It resets at midnight, script time zone. |

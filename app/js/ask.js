@@ -17,6 +17,7 @@
    ========================================================================== */
 
 import { todayISO } from './store.js';
+import { bodyTrend } from './body.js';
 import { pctOf1RM, loadFor, rpeFor, e1RM, roundToLoadable, loadStep, plateBreakdown, normalizeRPE,
          repsLeftWords, RPE_MIN, RPE_MAX } from './rpe.js';
 import { workingMaxDetail, easyMaxDetail, attemptsFor, missedAttempts, goalFor, goalPace, peakStatus,
@@ -310,6 +311,10 @@ const IMPL = {
       plates: p.plates,
       microplates: !!p.microplates,
       bodyweight: p.bodyweight ?? null,
+      bodyweightTrend: (() => {
+        const t = bodyTrend(state, { today });
+        return t ? { latest: t.latest, avg7: t.avg7, prevAvg7: t.prevAvg7, perWeekOver4Weeks: t.perWeek, pctPerWeek: t.pctPerWeek, entries: t.entries } : null;
+      })(),
       program: templateOf(program)?.name || null,
       cursor: program.cursor || null,
       meetDate: program.meetDate || null,

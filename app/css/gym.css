@@ -362,3 +362,55 @@ details.fold { display: block; }
 .cite { font-size: .719rem; color: var(--text-3); font-style: italic; line-height: 1.5; }
 
 .linkish { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+
+/* ---- morning weigh-in ------------------------------------------------- */
+.weighin { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.weighin__k { flex: 1 1 auto; min-width: 0; font-weight: 650; font-size: .938rem; }
+.weighin__in { flex: 0 0 96px; width: 96px; min-height: 44px; padding: 0 8px; font-size: 1.125rem; }
+.weighin__u { font-size: .813rem; color: var(--text-2); margin-left: -4px; }
+.weighin__btn { min-height: 44px; padding: 0 16px; }
+.weighdone { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px 10px 14px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line-soft); }
+.weighdone__k { font-size: .625rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); font-weight: 700; flex: 0 0 auto; }
+.weighdone b { font-size: .938rem; flex: 0 0 auto; }
+.weighdone__s { flex: 1 1 auto; min-width: 0; font-size: .75rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.weighdone > .ico { flex: 0 0 auto; margin-left: auto; }
+
+.chart__dot--soft { fill: var(--text-3); opacity: .75; }
+.legend-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); margin-right: 6px; vertical-align: 1px; }
+.legend-line { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--accent); margin-right: 6px; vertical-align: 2px; }
+
+/* ---- if you hit every weight ------------------------------------------ */
+.proj__now { line-height: 1.6; }
+.proj__now b { color: var(--text); font-weight: 650; }
+.proj__block { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: var(--r); padding: 12px; }
+.proj__grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.proj__cell { min-width: 0; }
+.proj__v { font-size: 1.25rem; font-weight: 700; letter-spacing: -.02em; margin-top: 2px; }
+.proj__sum { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line-soft); color: var(--text-2); }
+.proj__sum b { color: var(--text); }
+.proj__up { color: var(--good); }
+.proj__how { margin-top: 10px; }
+.proj__list { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 10px; padding-left: 16px; list-style: disc; }
+
+/* ---- training calendar ------------------------------------------------- */
+.iconbtn { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--text); }
+.iconbtn:disabled { opacity: .3; }
+.iconbtn .ico { width: 18px; height: 18px; }
+.cal__nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.cal__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.cal__wd { font-size: .625rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); text-align: center; font-weight: 700; padding-bottom: 2px; }
+.cal__d { position: relative; aspect-ratio: 1; border-radius: 10px; display: grid; place-items: center; font-size: .813rem; font-variant-numeric: tabular-nums; color: var(--text-3); }
+button.cal__d { cursor: pointer; transition: transform .12s; }
+button.cal__d:active { transform: scale(.92); }
+.cal__d.is-train { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.cal__d.is-deload { background: var(--surface-3); color: var(--text); font-weight: 650; }
+.cal__d.is-test { background: var(--warn-wash); color: var(--warn); font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--warn); }
+.cal__d.is-today { box-shadow: inset 0 0 0 2px var(--text-2); }
+.cal__d.is-pr::after { content: '★'; position: absolute; top: 2px; right: 4px; font-size: .563rem; line-height: 1; color: var(--warn); }
+.cal__d.is-train.is-pr::after { color: var(--on-accent); }
+.cal__legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .719rem; color: var(--text-2); margin-top: 12px; }
+.cal__key { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.cal__key.is-train { background: var(--accent); }
+.cal__key.is-deload { background: var(--surface-3); }
+.cal__key.is-test { background: var(--warn-wash); box-shadow: inset 0 0 0 1.5px var(--warn); }
+.cal__star { color: var(--warn); margin-right: 5px; }

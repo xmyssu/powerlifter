@@ -13,6 +13,9 @@ import { activeInsights, sessionBriefing, readinessVerdict, READINESS_QUESTIONS,
          testReadiness, planTestBlock, testPromotion, restAdvice, TEST_PROMPT_QUIET_DAYS, fmtMax } from '../coach.js';
 import { byId } from '../exercises.js';
 import { todayISO } from '../store.js';
+import { weighIns, weighInOn, bodyTrend, parseBodyweight, logWeighIn, addDaysISO } from '../body.js';
+import * as sync from '../sync.js';
+import { setProgressTab } from './progress.js';
 
 let readinessDraft = null;
 
@@ -25,11 +28,11 @@ function view(ctx) {
   const units = st.profile.units;
 
   if (program.pendingPeak) {
-    return html`${raw(header(st, tpl))}${raw(peakPrompt(st))}`;
+    return html`${raw(header(st, tpl))}${raw(weighRow(st, true))}${raw(peakPrompt(st))}`;
   }
 
   if (program.pendingAssessment) {
-    return html`${raw(header(st, tpl))}${raw(assessmentPrompt())}`;
+    return html`${raw(header(st, tpl))}${raw(weighRow(st, true))}${raw(assessmentPrompt())}`;
   }
 
   const resolved = resolveDay(st, {});
@@ -53,6 +56,8 @@ function view(ctx) {
     ${raw(header(st, tpl))}
 
     <div class="stack-lg">
+      ${raw(weighRow(st))}
+
       ${raw(insights.filter((i) => i.kind !== 'assessment').map(insightCard).join(''))}
 
       ${raw(meetDayBanner(st))}
@@ -327,21 +332,63 @@ function header(st, tpl) {
         ${done} session${done === 1 ? '' : 's'} logged${meet != null && meet >= 0 ? ` · ${meet} days to the meet` : ''}
       </div>
     </div>
-    ${st.profile.bodyweight ? `<span class="pill mono">${fmtLoadBare(st.profile.bodyweight)} ${esc(st.profile.units)}</span>` : ''}
+    ${st.profile.bodyweight ? `<span class="pill mono">${esc(String(Math.round(Number(st.profile.bodyweight) * 10) / 10))} ${esc(st.profile.units)}</span>` : ''}
   </div>`;
+}
+
+/* ---- morning weight ----------------------------------------------------- */
+
+/**
+ * One line for the morning weigh-in: a box until today's weight is in, then
+ * the weight and what this week's average is doing, linking to the chart.
+ * Settings can switch it off for someone who does not weigh themselves.
+ */
+function weighRow(st, spaced = false) {
+  if (st.settings.weighIn === false) return '';
+  const units = st.profile.units;
+  const today = todayISO();
+  const mine = weighInOn(st, today);
+  const gap = spaced ? ' style="margin-bottom:18px"' : '';
+  const f1 = (v) => (Math.round(Number(v) * 10) / 10).toFixed(1);
+  if (mine) {
+    const t = bodyTrend(st, { today });
+    const d = t?.avg7 != null && t?.prevAvg7 != null ? t.avg7 - t.prevAvg7 : null;
+    const sign = d == null ? '' : Math.abs(d) < 0.05 ? '±0.0' : `${d > 0 ? '+' : '−'}${f1(Math.abs(d))}`;
+    const note = t?.avg7 != null && t.entries >= 3
+      ? `7-day avg ${f1(t.avg7)}${d != null ? ` (${sign})` : ''}`
+      : 'Trend after a few more mornings';
+    return `<button class="weighdone" data-gobody${gap}>
+      <span class="weighdone__k">Today</span>
+      <b class="mono">${esc(f1(mine.value))} ${esc(units)}</b>
+      <span class="weighdone__s">${esc(note)}</span>
+      ${icon('chevron', 'dim')}
+    </button>`;
+  }
+  const last = weighIns(st).filter((b) => b.date < today).pop();
+  return `<form class="weighin" data-weighin${gap}>
+    <label class="weighin__k" for="weighin">Morning weight</label>
+    <input class="input input--num weighin__in" id="weighin" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+      placeholder="${last ? esc(f1(last.value)) : '—'}" data-focus-key="weighin" aria-label="Morning weight in ${esc(units)}">
+    <span class="weighin__u">${esc(units)}</span>
+    <button class="btn btn--primary weighin__btn" type="submit">Save</button>
+  </form>`;
 }
 
 /* ---- cards ------------------------------------------------------------ */
 
 function insightCard(i) {
-  const kindClass = { graduate: 'good', stall: 'warn', deloadDue: 'warn', layoff: 'info', meet: 'accent' }[i.kind] || 'accent';
-  const ico = { graduate: 'trophy', stall: 'warn', deloadDue: 'rest', layoff: 'info', meet: 'bolt' }[i.kind] || 'info';
+  const kindClass = { graduate: 'good', stall: 'warn', deloadDue: 'warn', layoff: 'info', meet: 'accent', plateau: 'warn' }[i.kind] || 'accent';
+  const ico = { graduate: 'trophy', stall: 'warn', deloadDue: 'rest', layoff: 'info', meet: 'bolt', plateau: 'trend' }[i.kind] || 'info';
   // A notice with nothing to decide folds to its title; one that carries a
   // decision (switch block, start the light week) stays open with its button.
   if (!i.action && !i.endLightWeek) {
+    // A plateau is a nudge rather than a decision, so it folds like the rest,
+    // with a way to put it away for a block while something is being tried.
+    const snooze = i.kind === 'plateau' && i.lift
+      ? `<button class="btn btn--ghost" style="margin-top:10px" data-plateau="${esc(i.lift)}">Hide for four weeks</button>` : '';
     return fold(`insight:${i.kind}:${i.title}`, `insight insight--${kindClass}`,
       `<span class="insight__icon">${icon(ico)}</span><span class="insight__t">${esc(i.title)}</span>`,
-      `<div class="insight__b">${esc(i.text)}</div>`);
+      `<div class="insight__b">${esc(i.text)}</div>${snooze}`);
   }
   return `<div class="insight insight--${kindClass}">
     <div class="insight__icon">${icon(ico)}</div>
@@ -759,6 +806,30 @@ function openPlan(ctx) {
 function mount(root, ctx) {
   const st = ctx.state;
   wireFolds(root);
+
+  const weigh = $('[data-weighin]', root);
+  if (weigh) weigh.onsubmit = (ev) => {
+    ev.preventDefault();
+    const input = $('#weighin', weigh);
+    const units = ctx.state.profile.units;
+    const v = parseBodyweight(input.value, units);
+    if (v == null) { toast(`That does not look like a bodyweight in ${units}.`, 'bad'); input.focus(); return; }
+    input.blur();
+    ctx.store.update((s) => { logWeighIn(s, todayISO(), v); });
+    if (sync.isConfigured()) sync.requestWeighInPush();
+    toast(`${v.toFixed(1)} ${units} logged.`, 'good');
+    ctx.refresh();
+  };
+  $$('[data-gobody]', root).forEach((b) => b.onclick = () => { setProgressTab('body'); ctx.go('progress'); });
+
+  $$('[data-plateau]', root).forEach((b) => b.onclick = () => {
+    const lift = b.dataset.plateau;
+    ctx.store.update((s) => {
+      s.settings.plateauSnooze = { ...(s.settings.plateauSnooze || {}), [lift]: addDaysISO(todayISO(), 28) };
+    });
+    toast('Hidden for four weeks. It comes back if the lift still has not moved.');
+    ctx.refresh();
+  });
 
   $$('[data-start]', root).forEach((b) => b.onclick = () => {
     const active = st.sessions.find((s) => s.id === st.activeSessionId && s.status === 'active');

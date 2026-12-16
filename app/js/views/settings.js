@@ -148,6 +148,7 @@ function view(ctx) {
           ${raw(toggle('restVibrate', 'Vibrate when rest is up', iOSDevice() ? 'iPhones do not let a web app buzz on a timer — use the chime.' : '', st))}
           ${raw(toggle('keepAwake', 'Keep the screen on during a session', iOSDevice() ? 'On iPhone this needs iOS 18.4 or newer, added to your home screen.' : '', st))}
           ${raw(toggle('readinessCheck', 'Ask how I feel each day', 'A five-question check-in at the top of Today. On a rough day it suggests an easier session or a swap.', st))}
+          ${raw(toggle('weighIn', 'Ask for my morning weight', 'A one-line box at the top of Today until today\'s weight is in. It goes to the Body chart, and to your weight channel if sync is set up.', st))}
           ${raw(toggle('confirmPeak', 'Ask before the peaking block starts', 'Four weeks out the app offers the block instead of switching to it. Turn this off and it takes over on its own at the next week boundary.', st))}
         </div>
       </div>
@@ -177,6 +178,7 @@ function view(ctx) {
       <div class="stack-sm">
         <div class="eyebrow">Cloud sync</div>
         <div class="card" data-syncpanel>${raw(syncCard(st))}</div>
+        ${raw(st.sync.enabled ? `<div class="card">${toggle('publicBodyweight', 'Show my bodyweight on the public dashboard', 'The dashboard is a page anyone with the link can open. Off, your weigh-ins go to your sheet and your weight channel only.', st)}</div>` : '')}
       </div>
 
       <div class="stack-sm">
@@ -786,6 +788,7 @@ function testMessage(res) {
       + `will silently do nothing.`];
   }
   return ['good', `Connected (script v${res.scriptVersion}). Discord ${res.discord ? 'is set up' : 'is not set up yet'}; `
+    + `weight channel ${res.weightDiscord ? 'is set up' : 'is not set up yet (add DISCORD_WEIGHT_WEBHOOK_URL to the script)'}; `
     + `public dashboard ${res.publish ? 'is set up' : 'is not set up yet'}; `
     + `coach ${res.coach ? 'is set up' : 'is not set up yet (add ANTHROPIC_API_KEY to the script)'}; `
     + `book library ${res.library?.length ? `has ${res.library.length} ${res.library.length === 1 ? 'book' : 'books'}` : 'is empty'}.`];
@@ -950,6 +953,9 @@ function mount(root, ctx) {
     const k = b.dataset.toggle;
     ctx.store.update((s) => { s.settings[k] = !s.settings[k]; });
     ctx.timer.setPrefs({ beep: ctx.state.settings.restBeep, vibrate: ctx.state.settings.restVibrate });
+    // The dashboard only changes when a push publishes it, so push now rather
+    // than leave the old answer up until the next session.
+    if (k === 'publicBodyweight' && sync.isConfigured()) sync.flush({ force: true, reason: 'settings' });
   });
 
   $$('[data-theme]', root).forEach((b) => b.onclick = () => {

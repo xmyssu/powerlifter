@@ -11,9 +11,24 @@ export const SCHEMA_VERSION = 2;
 /** Deep clone that survives our plain-data state (no Dates stored, ISO strings only). */
 const clone = (o) => (typeof structuredClone === 'function' ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
 
-export function todayISO(d = new Date()) {
+/** Set only inside `asOf`, while a projection runs the program forward (projection.js). */
+let simulatedToday = null;
+
+export function todayISO(d) {
+  if (d === undefined && simulatedToday) return simulatedToday;
+  d = d || new Date();
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+/**
+ * Run `fn` as if today were `iso`. Synchronous only, and always restored, so
+ * nothing outside the call ever sees the simulated date.
+ */
+export function asOf(iso, fn) {
+  const prev = simulatedToday;
+  simulatedToday = iso;
+  try { return fn(); } finally { simulatedToday = prev; }
 }
 
 export function uid(prefix = 'id') {
@@ -83,6 +98,8 @@ export function defaultState() {
       failures: 0,
       nextAttemptAt: null,
       lastResult: null,       // {sessions, sets, discord, sheetUrl}
+      /** A weigh-in is waiting to go to the weight channel (sync.js `requestWeighInPush`). */
+      pendingWeigh: false,
     },
 
     settings: {
@@ -107,6 +124,16 @@ export function defaultState() {
        * Settings, it is the same five questions and the same verdict.
        */
       readinessCheck: false,
+      /** The "Morning weight" box at the top of Today, until today's weight is in. */
+      weighIn: true,
+      /**
+       * Whether the public dashboard shows the bodyweight log. On, as the
+       * dashboard was built; a switch in Settings takes it off, because with a
+       * weigh-in every morning the chart says a lot more than it used to.
+       */
+      publicBodyweight: true,
+      /** Lifts whose "hasn't moved" notice is snoozed, as { lift: 'YYYY-MM-DD' it may show again }. */
+      plateauSnooze: {},
       lastBackupAt: null,
       // Set by "not now" on the milestone card; the home screen stops asking for
       // a test day until this date. Milestones themselves stay visible.

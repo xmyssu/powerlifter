@@ -7,10 +7,13 @@
    explicit that estimates from high-rep sets are not trustworthy.
    ========================================================================== */
 
-import { html, raw, esc, icon, $, $$, sheet, fmtDate, sparkline, toast, confirmSheet } from '../ui.js';
+import { html, raw, esc, icon, $, $$, sheet, closeSheet, fmtDate, sparkline, toast, confirmSheet, fold, wireFolds } from '../ui.js';
 import { fmtLoadBare, fmtRPE, e1RM, pctOf1RM, convertLoad, parseNum, normalizeRPE, RPE_MIN, RPE_MAX } from '../rpe.js';
-import { strengthTrend, trendSummary } from '../coach.js';
-import { volumeAudit, templateOf, slotHistory, loadingWeeks, markSetMissed } from '../program.js';
+import { strengthTrend, trendSummary, fmtMax } from '../coach.js';
+import { volumeAudit, templateOf, slotHistory, loadingWeeks, markSetMissed, liftRecord, isSubmaximalSlot } from '../program.js';
+import { weighIns, weighInOn, bodyTrend, dotsIn, dotsBodyweight, parseBodyweight, logWeighIn, removeWeighIn, addDaysISO } from '../body.js';
+import { projectionFor, projectionCached } from '../projection.js';
+import { todayISO } from '../store.js';
 import { TEST_DAY } from '../templates.js';
 import { byId } from '../exercises.js';
 import * as sync from '../sync.js';
@@ -22,6 +25,25 @@ const LIFTS = [
 ];
 
 let tab = 'strength';
+/** Open Progress on a given tab next time it is drawn (Today's weigh-in row opens Body). */
+export function setProgressTab(t) { tab = t; }
+/** Which projection the card shows: every set at the card's RPE, or a point easier. */
+let projMode = 'target';
+/** How far back the bodyweight chart reaches: '4w', '3m' or 'all'. */
+let bodyRange = '4w';
+/** The month the calendar shows, as 'YYYY-MM'; null is this month. */
+let calMonth = null;
+let showAllWeights = false;
+
+const round1 = (n) => Math.round(Number(n) * 10) / 10;
+const f1 = (v) => (v == null ? '—' : round1(v).toFixed(1));
+/** A change with its sign, a real minus, and "±" for no change at all. */
+function signed(n, dp = 1) {
+  const m = 10 ** dp;
+  const t = (Math.round(Math.abs(n) * m) / m).toFixed(dp);
+  if (Number(t) === 0) return `±${t}`;
+  return `${n > 0 ? '+' : '−'}${t}`;
+}
 
 function view(ctx) {
   const st = ctx.state;
@@ -41,20 +63,23 @@ function view(ctx) {
     <h1 style="margin-bottom:14px">Progress</h1>
     <div class="seg seg--lg" style="margin-bottom:18px">
       <button class="seg__btn" data-tab="strength" aria-pressed="${tab === 'strength'}">Strength</button>
+      <button class="seg__btn" data-tab="body" aria-pressed="${tab === 'body'}">Body</button>
       <button class="seg__btn" data-tab="history" aria-pressed="${tab === 'history'}">History</button>
       <button class="seg__btn" data-tab="volume" aria-pressed="${tab === 'volume'}">Volume</button>
     </div>
-    ${raw(tab === 'strength' ? strengthTab(st) : tab === 'history' ? historyTab(st) : volumeTab(st))}`;
+    ${raw(tab === 'strength' ? strengthTab(st) : tab === 'body' ? bodyTab(st) : tab === 'history' ? historyTab(st) : volumeTab(st))}`;
 }
 
 /* ---- strength -------------------------------------------------------- */
 
 function strengthTab(st) {
   const units = st.profile.units;
+  const latest = {};
   const cards = LIFTS.map(({ key, label }) => {
     const points = strengthTrend(st, key);
     const sum = trendSummary(points);
     const tested = st.maxes[key];
+    latest[key] = points.length ? (sum ? sum.last.value : points[0].value) : null;
 
     if (!points.length) {
       return `<div class="card"><div class="row-between"><b>${esc(label)}</b>
@@ -111,8 +136,16 @@ function strengthTab(st) {
     </div>`;
   }).join('');
 
+  // The projection runs the engine forward through two blocks, which is a
+  // noticeable pause on a phone. Drawn from the cache when it is current;
+  // otherwise the card is filled in just after the screen appears (`mount`).
+  const proj = projectionCached(st);
+  const projHTML = proj === undefined ? '<div data-projection></div>' : projectionCard(st, proj);
+
   return `<div class="stack-lg">
+    ${dotsCard(st, latest)}
     ${cards}
+    ${projHTML}
     <div class="banner">
       <b>You do not have to test.</b> If the same reps at the same RPE need more weight than last
       cycle, you got stronger — that is what these lines are. If you do want to test, every 6 to 12
@@ -175,6 +208,400 @@ function openDetail(ctx, lift) {
   });
 }
 
+/* ---- total and DOTS --------------------------------------------------- */
+
+const SEX_WORD = { male: "men's", female: "women's" };
+
+/** The three latest estimates summed, or null until every lift has one. */
+function totalOf(m) {
+  return LIFTS.every(({ key }) => m[key] > 0) ? LIFTS.reduce((n, { key }) => n + m[key], 0) : null;
+}
+
+function dotsCard(st, latest) {
+  const units = st.profile.units;
+  const total = totalOf(latest);
+  if (!total) return '';
+  const bw = dotsBodyweight(st);
+  const sex = st.profile.sex === 'male' || st.profile.sex === 'female' ? st.profile.sex : null;
+  const score = bw && sex ? dotsIn(units, total, bw, sex) : null;
+  const t = bodyTrend(st);
+  const bwNote = !t ? 'from your profile'
+    : t.avg7 != null && t.entries >= 2 ? '7-day average' : `weighed ${fmtDate(t.latest.date)}`;
+
+  return `<div class="card">
+    <div class="row-between" style="margin-bottom:4px">
+      <b>Total and DOTS</b>
+      ${score ? `<span class="pill pill--accent mono">DOTS ${score.toFixed(1)}</span>` : ''}
+    </div>
+    <div class="tiny dim" style="margin-bottom:12px">Your three latest estimates, scored against your bodyweight</div>
+    <div class="statgrid" style="grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px">
+      <div class="stat"><div class="stat__k">Total</div><div class="stat__v">${fmtMax(total)}</div><div class="stat__s">${esc(units)}, estimated</div></div>
+      <div class="stat"><div class="stat__k">Bodyweight</div><div class="stat__v">${bw ? f1(bw) : '—'}</div><div class="stat__s">${bw ? esc(bwNote) : 'not logged yet'}</div></div>
+      <div class="stat"><div class="stat__k">DOTS</div><div class="stat__v">${score ? score.toFixed(1) : '—'}</div><div class="stat__s">${sex ? `${SEX_WORD[sex]} formula` : 'pick a formula'}</div></div>
+    </div>
+    ${!sex ? `<div class="small muted" style="margin-top:12px">DOTS has a men's and a women's formula. Which one is yours?</div>
+    <div class="row" style="gap:8px;margin-top:8px">
+      <button class="btn btn--ghost grow" data-sex="male">Men's</button>
+      <button class="btn btn--ghost grow" data-sex="female">Women's</button>
+    </div>` : ''}
+    ${!bw ? `<button class="btn btn--ghost btn--block" style="margin-top:12px" data-tab="body">Log your weight</button>` : ''}
+    <p class="cite" style="margin-top:10px">DOTS puts totals lifted at different bodyweights on one scale: the same total scores higher at a lighter bodyweight, so it rises when the total grows faster than you do.${sex ? ` <button class="linkish" data-sex="${sex === 'male' ? 'female' : 'male'}">Use the ${SEX_WORD[sex === 'male' ? 'female' : 'male']} formula</button>` : ''}</p>
+  </div>`;
+}
+
+/* ---- if you hit every weight ------------------------------------------ */
+
+const BLOCK_WORD = { accumulation: 'Accumulation', intensification: 'Intensification' };
+
+function projectionCard(st, proj) {
+  if (!proj || !proj.blocks.length) return '';
+  const units = st.profile.units;
+  const easier = projMode === 'easier' && proj.easier.length === proj.blocks.length;
+  const blocks = easier ? proj.easier : proj.blocks;
+  const now = proj.now;
+  const bw = dotsBodyweight(st);
+  const sex = st.profile.sex === 'male' || st.profile.sex === 'female' ? st.profile.sex : null;
+
+  const SHORT = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift' };
+  const mx = (v) => (v == null ? '—' : fmtMax(v));
+  const delta = (v, base) => (v != null && base > 0
+    ? `<span class="tiny ${v - base >= 0.05 ? 'proj__up' : 'dim'}">${signed(v - base)}</span>` : '');
+  const nowTotal = totalOf(now);
+  const dotsOf = (t) => (t && bw && sex ? dotsIn(units, t, bw, sex) : null);
+  const nowDots = dotsOf(nowTotal);
+  const shortDate = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+  const nowLine = `<div class="small muted proj__now">Now: ${LIFTS.map(({ key }) => `${SHORT[key].toLowerCase()} <b class="mono">${mx(now[key])}</b>`).join(' · ')}${nowTotal ? ` · total <b class="mono">${mx(nowTotal)}</b>` : ''}${nowDots ? ` · DOTS <b class="mono">${nowDots.toFixed(1)}</b>` : ''}</div>`;
+
+  const blockHTML = (b) => {
+    const t = totalOf(b.e1rm);
+    const d = dotsOf(t);
+    return `<div class="proj__block">
+      <div class="row-between" style="margin-bottom:8px">
+        <b>End of ${esc((BLOCK_WORD[b.block] || b.name).toLowerCase())}</b>
+        <span class="tiny dim">≈ ${esc(shortDate(b.endDate))}</span>
+      </div>
+      <div class="proj__grid">
+        ${LIFTS.map(({ key }) => `<div class="proj__cell">
+          <div class="stat__k">${SHORT[key]}</div>
+          <div class="proj__v mono">${mx(b.e1rm[key])}</div>
+          ${delta(b.e1rm[key], now[key])}
+        </div>`).join('')}
+      </div>
+      ${t ? `<div class="small proj__sum">Total <b class="mono">${mx(t)}</b> ${delta(t, nowTotal)}${d != null ? ` · DOTS <b class="mono">${d.toFixed(1)}</b> ${delta(d, nowDots)}` : ''}</div>` : ''}
+    </div>`;
+  };
+
+  const first = blocks[0];
+  const intro = proj.switchFirst
+    ? `This block's loading weeks are done, so this starts with the ${esc(BLOCK_WORD[first.block]?.toLowerCase() || 'next')} block, which comes next.`
+    : '';
+  const heavyLine = (b) => {
+    const parts = LIFTS.map(({ key, label }) => {
+      const h = b.heavy?.[key];
+      return h ? `${label.toLowerCase()} ${h.sets}×${h.reps} at ${fmtLoadBare(h.load)} ${units}` : null;
+    }).filter(Boolean);
+    const rpe = LIFTS.map(({ key }) => b.heavy?.[key]?.rpe).find((x) => x != null);
+    return parts.length ? `<li><b>${esc(BLOCK_WORD[b.block] || b.name)}</b> ends with ${esc(parts.join(', '))}${rpe != null ? `, logged at RPE ${esc(fmtRPE(rpe))}` : ''}.</li>` : '';
+  };
+
+  return `<div class="card" data-projcard>
+    <div class="row-between" style="margin-bottom:4px">
+      <b>If you hit every weight</b>
+      <span class="pill">${esc(units)}</span>
+    </div>
+    <div class="tiny dim" style="margin-bottom:12px">Estimated 1RM at the end of each block, if every set lands as written</div>
+    <div class="seg" style="margin-bottom:12px">
+      <button class="seg__btn" data-projmode="target" aria-pressed="${!easier}">At the card's RPE</button>
+      <button class="seg__btn" data-projmode="easier" aria-pressed="${easier}">A point easier</button>
+    </div>
+    ${nowLine}
+    <div class="stack-sm" style="margin-top:10px">${blocks.map(blockHTML).join('')}</div>
+    <p class="small muted" style="margin-top:10px">${easier
+      ? 'The same weights, with every set logged a point easier than the card asks — what it looks like when you are getting stronger faster than the plan assumes.'
+      : 'Every set at the weight, reps and RPE on the card. Landing the card exactly confirms the max your weights are built from, so this moves by what the plan adds from week to week. Sets that feel easier than the card are where the bigger jumps come from.'}${intro ? ` ${intro}` : ''}</p>
+    ${fold('proj:how', 'proj__how', '<span class="small">Where these numbers come from</span>', `
+      <ul class="small muted proj__list">${blocks.map(heavyLine).join('')}</ul>
+      <p class="cite">The app's own engine runs your program forward: the weights it would put on your cards, every set done as written, the deload checklist answered with nothing wrong, and the blocks in the book's order. Each estimate is read the way the charts above read one, from the block's last week of strength-day work; technique and primer days do not count. "Now" is the latest estimate from the charts, and DOTS is worked out at this week's bodyweight throughout. Dates assume six sessions a week, one rest day and nothing missed.</p>`)}
+  </div>`;
+}
+
+/* ---- body -------------------------------------------------------------- */
+
+function bodyTab(st) {
+  const units = st.profile.units;
+  const today = todayISO();
+  const all = weighIns(st);
+  const t = bodyTrend(st, { today });
+  const mine = all.find((b) => b.date === today);
+  const last = [...all].reverse().find((b) => b.date < today);
+
+  const form = `<form class="card weighform" data-weighform>
+    <label class="field__label" for="bwin">${mine ? "Today's weight" : 'Morning weight'}</label>
+    <div class="row" style="gap:8px;margin-top:8px;align-items:center">
+      <input class="input input--num grow" id="bwin" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done"
+        value="${mine ? esc(f1(mine.value)) : ''}" placeholder="${last ? esc(f1(last.value)) : '—'}" data-focus-key="bwin">
+      <span class="small muted">${esc(units)}</span>
+      <button class="btn btn--primary" type="submit">${mine ? 'Update' : 'Save'}</button>
+    </div>
+    <button class="linkish small" type="button" data-weighother style="margin-top:10px">Log a different day</button>
+  </form>`;
+
+  if (!all.length) {
+    return `<div class="stack-lg">
+      ${form}
+      <div class="empty">${icon('trend')}<p>Weigh yourself in the morning, after the bathroom and before you eat or drink, and log it here. A week of mornings and the trend starts to mean something.</p></div>
+    </div>`;
+  }
+
+  const wk = t?.avg7 != null && t?.prevAvg7 != null ? t.avg7 - t.prevAvg7 : null;
+  const stats = `<div class="statgrid">
+      <div class="stat"><div class="stat__k">Latest</div><div class="stat__v">${f1(t.latest.value)}</div><div class="stat__s">${esc(t.latest.date === today ? 'today' : fmtDate(t.latest.date))}</div></div>
+      <div class="stat"><div class="stat__k">7-day average</div><div class="stat__v">${t.avg7 != null ? f1(t.avg7) : '—'}</div><div class="stat__s">${wk != null ? `${esc(signed(wk))} on the week before` : 'needs a weigh-in this week'}</div></div>
+      <div class="stat"><div class="stat__k">4-week trend</div><div class="stat__v">${t.perWeek != null ? esc(signed(t.perWeek, 2)) : '—'}</div><div class="stat__s">${t.perWeek != null ? `${esc(units)} a week · ${esc(signed(t.pctPerWeek, 2))}%` : 'needs more mornings'}</div></div>
+    </div>`;
+
+  const rows = [...all].reverse();
+  const shown = showAllWeights ? rows : rows.slice(0, 21);
+  const list = `<div class="card">
+      <div class="eyebrow" style="margin-bottom:6px">Every weigh-in</div>
+      ${shown.map((b) => {
+        const i = all.findIndex((x) => x.date === b.date);
+        const prev = i > 0 ? all[i - 1] : null;
+        const d = prev ? b.value - prev.value : null;
+        return `<button class="hist" data-weigh="${esc(b.date)}">
+          <div class="hist__date">${esc(fmtDate(b.date))}</div>
+          <div class="hist__body"><div class="hist__t mono">${f1(b.value)} ${esc(units)}</div></div>
+          <span class="small mono ${d == null ? 'dim' : ''}" style="color:var(--text-2)">${d == null ? '' : esc(signed(d))}</span>
+          ${icon('chevron', 'dim')}
+        </button>`;
+      }).join('')}
+      ${rows.length > shown.length ? `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-weighall>Show all ${rows.length}</button>` : ''}
+    </div>`;
+
+  return `<div class="stack-lg">
+    ${form}
+    <div class="card">
+      <div class="row-between" style="margin-bottom:10px">
+        <b>Bodyweight</b>
+        <div class="seg" style="padding:3px">
+          ${[['4w', '4 wk'], ['3m', '3 mo'], ['all', 'All']].map(([k, l]) => `<button class="seg__btn" style="min-height:30px;padding:0 10px;white-space:nowrap" data-bodyrange="${k}" aria-pressed="${bodyRange === k}">${l}</button>`).join('')}
+        </div>
+      </div>
+      ${weightChart(all, today)}
+      <div class="chart-legend" style="margin-top:8px"><span><i class="legend-dot"></i>Morning weight</span><span><i class="legend-line"></i>7-day average</span></div>
+      <div style="margin-top:14px">${stats}</div>
+      <p class="cite" style="margin-top:10px">One morning can be a kilo off on water and food alone, so watch the average rather than the day. For building muscle, the 4-week trend in % of bodyweight a week is the number people usually steer by.</p>
+    </div>
+    ${list}
+  </div>`;
+}
+
+/** Mean of the weigh-ins in the seven days ending on `iso`. */
+function avg7At(all, iso) {
+  const from = addDaysISO(iso, -6);
+  const xs = all.filter((b) => b.date >= from && b.date <= iso).map((b) => b.value);
+  return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+}
+
+function weightChart(all, today) {
+  const W = 320, H = 150, PL = 34, PR = 6, PT = 8, PB = 20;
+  const start = bodyRange === '4w' ? addDaysISO(today, -27) : bodyRange === '3m' ? addDaysISO(today, -90) : all[0].date;
+  const pts = all.filter((b) => b.date >= start && b.date <= today);
+  if (pts.length < 2) {
+    return `<div class="card card--flat card--pad-sm center small muted">${pts.length ? 'One weigh-in in this range — a line needs two.' : 'No weigh-ins in this range.'}</div>`;
+  }
+  const dayNum = (iso) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000);
+  const x0 = dayNum(bodyRange === 'all' ? pts[0].date : start);
+  const x1 = Math.max(dayNum(today), x0 + 1);
+  const avg = pts.map((b) => ({ date: b.date, value: avg7At(all, b.date) }));
+  const vals = [...pts.map((b) => b.value), ...avg.map((a) => a.value)];
+  let min = Math.min(...vals), max = Math.max(...vals);
+  const pad = (max - min) * 0.15 || 1;
+  min = Math.floor(min - pad);
+  max = Math.ceil(max + pad);
+  const span = max - min || 1;
+  const x = (iso) => PL + ((dayNum(iso) - x0) / (x1 - x0)) * (W - PL - PR);
+  const y = (v) => PT + (1 - (v - min) / span) * (H - PT - PB);
+  const line = avg.map((a, i) => `${i ? 'L' : 'M'}${x(a.date).toFixed(1)},${y(a.value).toFixed(1)}`).join(' ');
+  const ticks = [min, min + span / 2, max];
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bodyweight over time">
+    ${ticks.map((v) => `
+      <line class="chart__grid" x1="${PL}" y1="${y(v).toFixed(1)}" x2="${W - PR}" y2="${y(v).toFixed(1)}"/>
+      <text class="chart__lbl" x="0" y="${(y(v) + 3.5).toFixed(1)}">${round1(v)}</text>`).join('')}
+    ${pts.map((b) => `<circle class="chart__dot chart__dot--soft" cx="${x(b.date).toFixed(1)}" cy="${y(b.value).toFixed(1)}" r="2.4"/>`).join('')}
+    <path class="chart__line" d="${line}"/>
+    <text class="chart__lbl" x="${PL}" y="${H - 5}">${esc(fmtDate(bodyRange === 'all' ? pts[0].date : start))}</text>
+    <text class="chart__lbl" x="${W - PR}" y="${H - 5}" text-anchor="end">${esc(fmtDate(today))}</text>
+  </svg>`;
+}
+
+/** Save a weight for a date; tell the weight channel if sync is on. */
+function saveWeigh(ctx, date, raw, { replace = null } = {}) {
+  const units = ctx.state.profile.units;
+  const v = parseBodyweight(raw, units);
+  if (v == null) {
+    toast(`That does not look like a bodyweight in ${units}.`, 'bad');
+    return false;
+  }
+  ctx.store.update((s) => {
+    if (replace && replace !== date) removeWeighIn(s, replace);
+    logWeighIn(s, date, v);
+  });
+  if (sync.isConfigured()) sync.requestWeighInPush();
+  toast(`${f1(v)} ${units} logged${date === todayISO() ? '' : ` for ${fmtDate(date)}`}.`, 'good');
+  return true;
+}
+
+/** Add, change or remove one day's weigh-in. */
+function openWeighIn(ctx, date) {
+  const st = ctx.state;
+  const units = st.profile.units;
+  const today = todayISO();
+  const cur = date ? weighInOn(st, date) : null;
+  sheet({
+    title: cur ? `Weigh-in — ${fmtDate(date)}` : 'Log a weigh-in',
+    body: `<div class="stack">
+      <div class="field"><label class="field__label" for="wdate">Date</label>
+        <input class="input" id="wdate" type="date" max="${today}" value="${esc(date || today)}" data-wdate></div>
+      <div class="field"><label class="field__label" for="wval">Weight (${esc(units)})</label>
+        <input class="input input--num" id="wval" type="text" inputmode="decimal" autocomplete="off" value="${cur ? esc(f1(cur.value)) : ''}" data-wval></div>
+      <button class="btn btn--primary btn--block" data-wsave>Save</button>
+      ${cur ? '<button class="btn btn--ghost btn--block" data-wdel>Delete this weigh-in</button>' : ''}
+    </div>`,
+    onMount(root, close) {
+      $('[data-wsave]', root).onclick = () => {
+        const d = $('[data-wdate]', root).value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today) { toast('Pick a date up to today.', 'bad'); return; }
+        if (saveWeigh(ctx, d, $('[data-wval]', root).value, { replace: cur ? date : null })) { close(); ctx.refresh(); }
+      };
+      const del = $('[data-wdel]', root);
+      if (del) del.onclick = () => {
+        ctx.store.update((s) => { removeWeighIn(s, date); });
+        toast(`Weigh-in for ${fmtDate(date)} deleted.`);
+        close();
+        ctx.refresh();
+      };
+    },
+  });
+}
+
+/* ---- calendar ---------------------------------------------------------- */
+
+/**
+ * The sets on a session that beat the record for their exact scheme.
+ *
+ * The app's one definition of a record (`liftRecord`, `schemeOf`): the same sets
+ * of the same reps, on the same day of the program for a main lift, at a heavier
+ * weight than every set ever reached before. Only on days written to be pushed:
+ * a technique day, a deload or a test is not chasing anything.
+ */
+function sessionPRs(st, ses) {
+  if (['deload', 'test', 'meetWeek', 'postMeet', 'painWeek'].includes(ses.phase)) return [];
+  const out = [];
+  for (const e of ses.entries || []) {
+    if (!(e.sets || []).some((x) => x.done && !x.failed && x.load > 0)) continue;
+    if (isSubmaximalSlot(st, e.slotKey)) continue;
+    const rec = liftRecord(st, e.slotKey, { exerciseId: e.exerciseId });
+    const mine = rec?.rows.find((r) => r.sessionId === ses.id);
+    const sc = mine?.scheme;
+    if (!sc) continue;
+    const before = rec.rows.filter((r) => r.sessionId !== ses.id && r.date < ses.date
+      && r.scheme && r.scheme.sets === sc.sets && r.scheme.reps === sc.reps);
+    if (!before.length) continue;
+    const prev = Math.max(...before.map((r) => r.scheme.load));
+    if (sc.load > prev + 1e-9) out.push({ exerciseId: e.exerciseId, scheme: sc, prev });
+  }
+  return out;
+}
+
+/** The Monday of the week `iso` falls in. */
+function mondayOf(iso) {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return todayISO(d);
+}
+
+/** Weeks in a row with at least one session, counting back from this one (or last, if this one is still empty). */
+function weekStreak(done, today) {
+  const weeks = new Set(done.map((s) => mondayOf(s.date)));
+  let w = mondayOf(today);
+  if (!weeks.has(w)) w = addDaysISO(w, -7);
+  let n = 0;
+  while (weeks.has(w)) { n++; w = addDaysISO(w, -7); }
+  return n;
+}
+
+function calendarCard(st) {
+  const today = todayISO();
+  const done = st.sessions.filter((s) => s.status === 'done' && typeof s.date === 'string');
+  const month = calMonth || today.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const daysIn = new Date(y, m, 0).getDate();
+  const lead = (new Date(y, m - 1, 1).getDay() + 6) % 7;
+  const inMonth = done.filter((s) => s.date.startsWith(month));
+  const byDay = new Map();
+  for (const s of inMonth) byDay.set(s.date, [...(byDay.get(s.date) || []), s]);
+  const prDays = new Set(inMonth.filter((s) => sessionPRs(st, s).length).map((s) => s.date));
+  const earliest = done.reduce((a, s) => (!a || s.date < a ? s.date : a), null);
+  const canBack = earliest && earliest.slice(0, 7) < month;
+  const canFwd = month < today.slice(0, 7);
+  const title = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+
+  const cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<span></span>');
+  for (let d = 1; d <= daysIn; d++) {
+    const iso = `${month}-${String(d).padStart(2, '0')}`;
+    const ses = byDay.get(iso) || [];
+    const kind = !ses.length ? '' : ses.some((s) => s.phase === 'test' || s.phase === 'meetWeek') ? 'is-test'
+      : ses.every((s) => s.phase === 'deload' || s.phase === 'postMeet') ? 'is-deload' : 'is-train';
+    const cls = ['cal__d', kind, prDays.has(iso) ? 'is-pr' : '', iso === today ? 'is-today' : ''].filter(Boolean).join(' ');
+    cells.push(ses.length
+      ? `<button class="${cls}" data-calday="${iso}" aria-label="${esc(fmtDate(iso))}: ${ses.length} session${ses.length === 1 ? '' : 's'}${prDays.has(iso) ? ', a record' : ''}">${d}</button>`
+      : `<span class="${cls}">${d}</span>`);
+  }
+  const streak = weekStreak(done, today);
+
+  return `<div class="card cal">
+    <div class="cal__nav">
+      <button class="iconbtn" data-calnav="-1" aria-label="Previous month" ${canBack ? '' : 'disabled'}>${icon('back')}</button>
+      <b>${esc(title)}</b>
+      <button class="iconbtn" data-calnav="1" aria-label="Next month" ${canFwd ? '' : 'disabled'}>${icon('chevron')}</button>
+    </div>
+    <div class="cal__grid">
+      ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => `<span class="cal__wd">${w}</span>`).join('')}
+      ${cells.join('')}
+    </div>
+    <div class="cal__legend">
+      <span><i class="cal__key is-train"></i>Training</span>
+      <span><i class="cal__key is-deload"></i>Deload or light</span>
+      <span><i class="cal__key is-test"></i>Test or meet</span>
+      <span><b class="cal__star">★</b>Record</span>
+    </div>
+    <div class="statgrid" style="margin-top:12px;grid-template-columns:repeat(3, minmax(0, 1fr));gap:8px">
+      <div class="stat"><div class="stat__k">Sessions</div><div class="stat__v">${inMonth.length}</div><div class="stat__s">this month</div></div>
+      <div class="stat"><div class="stat__k">Records</div><div class="stat__v">${prDays.size}</div><div class="stat__s">day${prDays.size === 1 ? '' : 's'}</div></div>
+      <div class="stat"><div class="stat__k">Streak</div><div class="stat__v">${streak}</div><div class="stat__s">week${streak === 1 ? '' : 's'} running</div></div>
+    </div>
+  </div>`;
+}
+
+/** A day with more than one session asks which; one session opens straight away. */
+function openDay(ctx, iso) {
+  const list = ctx.state.sessions.filter((s) => s.status === 'done' && s.date === iso);
+  if (list.length === 1) { openSession(ctx, list[0].id); return; }
+  if (!list.length) return;
+  sheet({
+    title: fmtDate(iso),
+    body: `<div class="stack-sm">${list.map((s) => `<button class="hist" data-pick="${esc(s.id)}">
+      <div class="hist__body"><div class="hist__t">Day ${esc(s.day)}${s.phase === 'deload' ? ' · Deload' : s.phase === 'test' ? ' · Test day' : ''}</div></div>${icon('chevron', 'dim')}
+    </button>`).join('')}</div>`,
+    onMount(root) {
+      $$('[data-pick]', root).forEach((b) => b.onclick = () => openSession(ctx, b.dataset.pick));
+    },
+  });
+}
+
 /* ---- history --------------------------------------------------------- */
 
 function historyTab(st) {
@@ -182,6 +609,7 @@ function historyTab(st) {
   const units = st.profile.units;
 
   return `<div class="stack">
+    ${calendarCard(st)}
     ${done.map((s) => {
       const sets = s.entries.flatMap((e) => e.sets.filter((x) => x.done));
       // Tonnage is stated in the unit at the end of the row, so a session logged
@@ -637,9 +1065,56 @@ function completionCard(st) {
 /* ---- mount ----------------------------------------------------------- */
 
 function mount(root, ctx) {
+  wireFolds(root);
   $$('[data-tab]', root).forEach((b) => b.onclick = () => { tab = b.dataset.tab; ctx.refresh(); });
   $$('[data-detail]', root).forEach((b) => b.onclick = () => openDetail(ctx, b.dataset.detail));
   $$('[data-session]', root).forEach((b) => b.onclick = () => openSession(ctx, b.dataset.session));
+
+  $$('[data-sex]', root).forEach((b) => b.onclick = () => {
+    ctx.store.update((s) => { s.profile.sex = b.dataset.sex; });
+    ctx.refresh();
+  });
+
+  const wireProjection = (el) => {
+    $$('[data-projmode]', el).forEach((b) => b.onclick = () => { projMode = b.dataset.projmode; ctx.refresh(); });
+    wireFolds(el);
+  };
+  const slot = $('[data-projection]', root);
+  if (slot) {
+    // After the screen has painted: the simulation is the slow part of this tab.
+    setTimeout(() => {
+      if (!slot.isConnected) return;
+      const html = projectionCard(ctx.state, projectionFor(ctx.state));
+      if (!html) { slot.remove(); return; }
+      const wrap = document.createElement('div');
+      wrap.innerHTML = html;
+      const card = wrap.firstElementChild;
+      slot.replaceWith(card);
+      wireProjection(card);
+    }, 30);
+  } else {
+    const card = $('[data-projcard]', root);
+    if (card) wireProjection(card);
+  }
+
+  const form = $('[data-weighform]', root);
+  if (form) form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const input = $('#bwin', form);
+    if (saveWeigh(ctx, todayISO(), input.value)) { input.blur(); ctx.refresh(); }
+  };
+  $$('[data-weighother]', root).forEach((b) => b.onclick = () => openWeighIn(ctx, null));
+  $$('[data-weigh]', root).forEach((b) => b.onclick = () => openWeighIn(ctx, b.dataset.weigh));
+  $$('[data-weighall]', root).forEach((b) => b.onclick = () => { showAllWeights = true; ctx.refresh(); });
+  $$('[data-bodyrange]', root).forEach((b) => b.onclick = () => { bodyRange = b.dataset.bodyrange; ctx.refresh(); });
+
+  $$('[data-calnav]', root).forEach((b) => b.onclick = () => {
+    const [y, m] = (calMonth || todayISO().slice(0, 7)).split('-').map(Number);
+    const d = new Date(y, m - 1 + Number(b.dataset.calnav), 1);
+    calMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    ctx.refresh();
+  });
+  $$('[data-calday]', root).forEach((b) => b.onclick = () => openDay(ctx, b.dataset.calday));
 }
 
 export default { id: 'progress', render: view, mount };

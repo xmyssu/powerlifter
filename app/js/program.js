@@ -4553,5 +4553,13 @@ export function convertUnits(state, to) {
       if (hit.load) hit.load = roundToLoadable(hit.load * f, loadOptsFor(state, state.program.choices?.[hit.slotKey]));
     }
   }
+
+  // Bodyweight is stored in the profile's unit with no unit of its own, so a
+  // switch has to carry it across or a 93.4 kg morning reads as 93.4 lb.
+  const asWeight = (v) => Math.round(Number(v) * f * 10) / 10;
+  if (state.profile.bodyweight > 0) state.profile.bodyweight = asWeight(state.profile.bodyweight);
+  for (const b of state.bodyweightLog || []) {
+    if (b && Number(b.value) > 0) b.value = asWeight(b.value);
+  }
   return state;
 }

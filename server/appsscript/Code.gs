@@ -8,7 +8,10 @@
      2. Writes the app's full state snapshot to a Drive folder, so a wiped
         phone restores exactly. `latest.json` is the one the app reads back.
      3. Posts one embed per finished session to a Discord webhook, exactly
-        once per session, no matter how many times the app resends.
+        once per session, no matter how many times the app resends. Morning
+        weigh-ins go to a second webhook, DISCORD_WEIGHT_WEBHOOK_URL, so they
+        can live in their own channel: one message per date, edited if the
+        weight is corrected.
      4. Commits the app's curated public projection to GitHub, which is what the
         public dashboard reads. Opt-in: skipped unless GITHUB_TOKEN and
         GITHUB_REPO are set.
@@ -26,10 +29,12 @@
    ========================================================================== */
 
 /** Bump when Code.gs changes, so ping and diagnosePublish can report it. */
-var SCRIPT_VERSION = 7;
+var SCRIPT_VERSION = 8;
 
 /** Columns the script maintains itself; a push must never overwrite them. */
 var SCRIPT_OWNED = ['discordPostedAt', 'discordMessageId', 'discordHash'];
+/** The tabs that carry those columns: sessions for the log channel, bodyweight for the weight channel. */
+var SCRIPT_OWNED_TABS = { sessions: true, bodyweight: true };
 
 var SNAPSHOT_FOLDER = 'Powerlifter snapshots';
 var SNAPSHOTS_TO_KEEP = 60;
@@ -105,6 +110,7 @@ function ping_() {
     sheetUrl: ss.getUrl(),
     sheetName: ss.getName(),
     discordConfigured: !!prop('DISCORD_WEBHOOK_URL'),
+    weightDiscordConfigured: !!prop('DISCORD_WEIGHT_WEBHOOK_URL'),
     publishConfigured: !!(prop('GITHUB_TOKEN') && prop('GITHUB_REPO')),
     coachConfigured: !!prop('ANTHROPIC_API_KEY'),
     library: libraryFiles_().map(function (f) { return f.getName(); }),
@@ -322,7 +328,7 @@ var SCHEMA = {
       'notes', 'discordPostedAt', 'discordMessageId', 'discordHash'],
   },
   readiness: { key: 'date', cols: ['date', 'sleep', 'stress', 'soreness', 'motivation', 'score'] },
-  bodyweight: { key: 'date', cols: ['date', 'value', 'unit'] },
+  bodyweight: { key: 'date', cols: ['date', 'value', 'unit', 'discordPostedAt', 'discordMessageId', 'discordHash'] },
   maxes: { key: 'lift', cols: ['lift', 'value', 'unit', 'valueKg', 'date', 'source', 'reps'] },
 };
 
@@ -346,6 +352,7 @@ function push_(body) {
     }
     var snapshot = body.snapshot ? saveSnapshot_(body.snapshot, body.sessions || []) : null;
     var posted = postToDiscord_(body.discord || []);
+    var weighed = postWeighIns_(body.weighIns || []);
     var published = publishPublic_(body.public);
     var weekly = postWeekly_(body.weekly);
 
@@ -356,6 +363,7 @@ function push_(body) {
       bodyweight: counts.bodyweight,
       maxes: counts.maxes,
       discord: posted,
+      weighIns: weighed,
       weekly: weekly,
       snapshot: snapshot,
       published: published,
@@ -415,7 +423,7 @@ function upsert_(name, rows) {
   var index = {};
   for (var i = 0; i < data.length; i++) {
     var k = data[i][keyCol];
-    if (k !== '' && k !== null) index[String(k)] = i;
+    if (k !== '' && k !== null) index[keyOf_(k)] = i;
   }
 
   var appends = [];
@@ -434,7 +442,7 @@ function upsert_(name, rows) {
       // These columns are the script's own bookkeeping, not the app's — never
       // let a resend wipe them, or a session gets posted to Discord twice and
       // loses the message id that makes a later correction editable.
-      if (name === 'sessions') {
+      if (SCRIPT_OWNED_TABS[name]) {
         for (var o = 0; o < SCRIPT_OWNED.length; o++) {
           var oc = map[SCRIPT_OWNED[o]];
           if (oc !== undefined) line[oc] = data[at][oc];
@@ -463,6 +471,23 @@ function upsert_(name, rows) {
   }
   if (appends.length) sh.getRange(last + 1, 1, appends.length, width).setValues(appends);
   return rows.length;
+}
+
+/**
+ * A key cell as the app wrote it.
+ *
+ * Sheets turns a cell written as "2026-12-15" into a date, and a date read back
+ * is a Date object, not that string. The date-keyed tabs (readiness, bodyweight)
+ * would then never find their own rows again, and every push would append the
+ * whole log a second time.
+ */
+function keyOf_(v) {
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    if (isNaN(v.getTime())) return '';
+    var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
+    return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  }
+  return String(v);
 }
 
 function cell_(v) {
@@ -795,6 +820,144 @@ function isFresh_(card) {
   var t = new Date(when).getTime();
   if (isNaN(t)) return false;
   return (new Date().getTime() - t) < FRESH_HOURS * 3600 * 1000;
+}
+
+/* ---- the weight channel ------------------------------------------------ */
+
+/** A weigh-in is news for a couple of days: long enough for a phone that was offline, no longer. */
+var WEIGH_FRESH_HOURS = 60;
+var MAX_WEIGH_POSTS_PER_PUSH = 2;
+var WEIGH_COLOR = 0x4DA3FF;
+
+function weightWebhookBase_() {
+  var url = prop('DISCORD_WEIGHT_WEBHOOK_URL');
+  if (!url) return '';
+  return url.split('?')[0].replace(/\/+$/, '');
+}
+
+/** Was this weigh-in taken recently enough to post? Judged on its date, at midday. */
+function isFreshWeigh_(card) {
+  if (!card || !/^\d{4}-\d{2}-\d{2}$/.test(String(card.date))) return false;
+  var t = new Date(card.date + 'T12:00:00Z').getTime();
+  var age = new Date().getTime() - t;
+  return age < WEIGH_FRESH_HOURS * 3600 * 1000 && age > -36 * 3600 * 1000;
+}
+
+/**
+ * One message per morning weigh-in, in the weight channel.
+ *
+ * The same rules as the session posts: each date is posted once, ever; a weight
+ * corrected later edits the message already there instead of posting again;
+ * and only recent dates are posted, so switching sync on or restoring a phone
+ * never replays months of mornings. The row is written by the upsert before
+ * this runs, so a date without a row is skipped rather than posted unstamped.
+ */
+function postWeighIns_(cards) {
+  var base = weightWebhookBase_();
+  if (!base || !cards || !cards.length) return 0;
+
+  var sh = tab_('bodyweight');
+  var map = headerMap_(sh);
+  if (map.discordPostedAt === undefined || map.date === undefined) return 0;
+
+  var last = sh.getLastRow();
+  var rowOf = {};
+  if (last > 1) {
+    var vals = sh.getRange(2, 1, last - 1, sh.getLastColumn()).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      rowOf[keyOf_(vals[i][map.date])] = {
+        row: i + 2,
+        posted: vals[i][map.discordPostedAt],
+        msgId: map.discordMessageId === undefined ? '' : vals[i][map.discordMessageId],
+        hash: map.discordHash === undefined ? '' : vals[i][map.discordHash],
+      };
+    }
+  }
+  var setCell = function (found, col, value) {
+    if (found && map[col] !== undefined) sh.getRange(found.row, map[col] + 1).setValue(value);
+  };
+
+  var sent = 0, edited = 0;
+  for (var c = 0; c < cards.length; c++) {
+    var card = cards[c];
+    var found = rowOf[String(card.date)];
+    if (!found) continue;
+    var embed = weighEmbed_(card);
+    var digest = hash_(JSON.stringify(embed));
+
+    if (found.posted) {
+      if (found.posted === 'backfill' || !found.msgId) continue;
+      if (String(found.hash) === digest || edited >= MAX_WEIGH_POSTS_PER_PUSH) continue;
+      try {
+        var patch = UrlFetchApp.fetch(base + '/messages/' + found.msgId, {
+          method: 'patch',
+          contentType: 'application/json',
+          payload: JSON.stringify({ embeds: [embed], allowed_mentions: NO_MENTIONS }),
+          muteHttpExceptions: true,
+        });
+        if (patch.getResponseCode() < 300) {
+          edited++;
+          setCell(found, 'discordHash', digest);
+        }
+      } catch (err) { /* cosmetic */ }
+      continue;
+    }
+
+    if (!isFreshWeigh_(card) || sent >= MAX_WEIGH_POSTS_PER_PUSH) {
+      if (!isFreshWeigh_(card)) setCell(found, 'discordPostedAt', 'backfill');
+      continue;
+    }
+
+    try {
+      var res = UrlFetchApp.fetch(base + '?wait=true', {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(webhookPayload_(embed, card.url)),
+        muteHttpExceptions: true,
+      });
+      var code = res.getResponseCode();
+      if (code >= 200 && code < 300) {
+        sent++;
+        setCell(found, 'discordPostedAt', new Date().toISOString());
+        setCell(found, 'discordHash', digest);
+        try {
+          var body = JSON.parse(res.getContentText());
+          if (body && body.id) setCell(found, 'discordMessageId', String(body.id));
+        } catch (e) { /* posted; just cannot be edited later */ }
+      }
+    } catch (err) {
+      // The row is written; the message is the disposable half.
+    }
+  }
+  return sent + edited;
+}
+
+function signed_(n, dp) {
+  var v = dp === 2 ? (Math.round(Math.abs(n) * 100) / 100).toFixed(2) : oneDp_(Math.abs(n));
+  if (Number(v) === 0) return '±' + v;
+  return (n > 0 ? '+' : '−') + v;
+}
+
+/** The message for one weigh-in: the weight, then what the week's average and the month's slope say. */
+function weighEmbed_(card) {
+  var u = card.unit === 'lb' ? 'lb' : 'kg';
+  var lines = [];
+  if (card.avg7 !== null && card.avg7 !== undefined && card.entries >= 3) {
+    var d = card.prevAvg7 !== null && card.prevAvg7 !== undefined ? card.avg7 - card.prevAvg7 : null;
+    lines.push('7-day average **' + oneDp_(card.avg7) + ' ' + u + '**'
+      + (d !== null ? '  (' + signed_(d) + ' on the week before)' : ''));
+  }
+  if (card.perWeek !== null && card.perWeek !== undefined) {
+    lines.push('4-week trend ' + signed_(card.perWeek, 2) + ' ' + u + ' a week');
+  }
+  if (card.spark) lines.push('`' + card.spark + '`  last 14 days');
+  return {
+    title: '⚖️ ' + oneDp_(Number(card.value)) + ' ' + u,
+    url: safeUrl_(card.url),
+    description: lines.length ? lines.join('\n') : undefined,
+    color: WEIGH_COLOR,
+    footer: { text: 'Morning weight · ' + card.date },
+  };
 }
 
 /**
