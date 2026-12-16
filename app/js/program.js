@@ -2685,6 +2685,8 @@ export function switchProgram(state, templateId, { today = todayISO() } = {}) {
   // still on the calendar, and someone moving to the three-day week three
   // weeks out wants the block to pick them up again on the new program.
   if (old.peakDoneFor) next.peakDoneFor = old.peakDoneFor;
+  // A test week sits outside any program, so changing program does not end it.
+  if (old.testWeek) next.testWeek = old.testWeek;
   if (old.peak) next.events.push({ date: today, kind: 'peakEnd', meetDate: old.peak.meetDate, competed: false });
   if (old.afterMeet) {
     next.afterMeet = { ...old.afterMeet, doneAt: old.afterMeet.doneAt || today };
@@ -3643,14 +3645,43 @@ function recordTestedMaxes(state, session, { platform = false } = {}) {
 
     // The heaviest completed set, expressed as a one-rep max. A clean double at
     // the end is worth more than a missed single, and the table knows it.
-    const best = platform
-      ? singles.reduce((a, b) => (b.load > a.load ? b : a), singles[0])
-      : singles.reduce((a, b) => {
-        const av = e1RM(a.load, a.reps, a.rpe ?? 10) || 0;
-        const bv = e1RM(b.load, b.reps, b.rpe ?? 10) || 0;
-        return bv > av ? b : a;
-      }, singles[0]);
-    const value = platform ? best.load : +(e1RM(best.load, best.reps, best.rpe ?? 10) || best.load).toFixed(1);
+    //
+    // The heaviest, not whichever set reads highest. Picking the best e1RM let
+    // an opener extrapolate past the attempts that followed it: 172.5 called
+    // RPE 7 reads 193.4, so a lifter who then made 180 and missed 190 was told
+    // his deadlift max was 193.4, and one who made 190 at 9.5 was told "180 x 1
+    // recorded". The attempts above the opener are the test; the opener is the
+    // warm-up that counts.
+    const e1 = (x, rpe = x.rpe ?? 10) => e1RM(x.load, x.reps, rpe) || x.load;
+    const best = singles.reduce((a, b) => {
+      if (b.load !== a.load) return b.load > a.load ? b : a;
+      if (b.reps !== a.reps) return b.reps > a.reps ? b : a;
+      return e1(b) > e1(a) ? b : a;
+    }, singles[0]);
+    let rpe = best.rpe ?? 10;
+    let value = platform ? best.load : +e1(best).toFixed(1);
+
+    // A miss above it answers the RPE call on it. "RPE 8.5" on 180 says 190
+    // was there; a 190 that did not move says it was not. So when the call
+    // reaches a weight that was missed, it is set aside and the set is read as
+    // everything the lifter had. Short of that, the max is still held one step
+    // under the miss — the rule the working max keeps (`workingMaxDetail`), so
+    // the two never disagree about a bar that did not go up. Never below the
+    // weight that did.
+    let wall = null;
+    let disproved = false;
+    if (!platform) {
+      const missed = (entry.sets || []).filter((x) => x.done && x.failed && x.load > best.load).map((x) => x.load);
+      const step = (session.units || state.profile?.units) === 'lb' ? 5 : 2.5;
+      const lowest = missed.length ? Math.min(...missed) : null;
+      if (lowest != null && value >= lowest) {
+        wall = lowest; disproved = true; rpe = 10;
+        value = +Math.max(best.load, Math.min(e1(best, 10), wall - step)).toFixed(1);
+      } else if (lowest != null && value > lowest - step) {
+        wall = lowest;
+        value = +Math.max(best.load, lowest - step).toFixed(1);
+      }
+    }
     const prev = state.maxes?.[def.lift]?.value || 0;
 
     state.maxes[def.lift] = {
@@ -3659,15 +3690,18 @@ function recordTestedMaxes(state, session, { platform = false } = {}) {
       source: 'tested',
       reps: best.reps,
       fromLoad: best.load,
-      fromRPE: best.rpe ?? 10,
+      fromRPE: rpe,
     };
+    const missNote = wall == null ? ''
+      : disproved ? ` ${wall} did not go, so ${best.load} is read as all you had today rather than at the RPE you called it.`
+      : ` ${wall} did not go, so the max is held a step under it.`;
     notes.push({
       kind: 'tested',
       title: value > prev ? `New ${def.lift} max` : `${def.lift.charAt(0).toUpperCase() + def.lift.slice(1)} tested`,
       slotKey: entry.slotKey,
-      text: value > prev && prev > 0
+      text: (value > prev && prev > 0
         ? `${best.load} × ${best.reps} recorded. Your ${def.lift} max is now ${value}, up ${+(value - prev).toFixed(1)} from ${prev}. Every load the program gives you from here is built on this number.`
-        : `${best.load} × ${best.reps} recorded as your ${def.lift} max (${value}).`,
+        : `${best.load} × ${best.reps} recorded as your ${def.lift} max (${value}).`) + missNote,
     });
   }
   return notes;

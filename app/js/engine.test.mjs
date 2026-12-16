@@ -4787,6 +4787,126 @@ hr('35. A block switch keeps the estimate');
   near(bestEstimateFor(store.getState(), 'squat'), fourDay, 'and it carries into the accumulation block', 0.001);
 }
 
+hr('36. What a test day records, and the test week');
+{
+  const { testWeekStatus, TEST_WEEK_DAYS } = await import('./coach.js');
+  const start = () => store.update((s) => {
+    Object.assign(s, store.defaultState());
+    s.onboarded = true;
+    s.profile.units = 'kg';
+    s.maxes = { squat: { value: 160, date: '2026-10-16', source: 'tested' }, bench: { value: 100, date: '2026-10-17', source: 'tested' },
+                deadlift: { value: 180, date: '2026-10-16', source: 'tested' } };
+    s.program = buildProgram({ templateId: ADVANCED_ACCUMULATION.id, startDate: '2026-12-16' });
+  });
+  // One test session for one lift: each attempt [load, rpe] or [load, null, 'miss'], or [load, rpe, reps].
+  const testOn = (lift, date, attempts) => store.asOf(date, () => {
+    let notes = [];
+    store.update((s) => {
+      s.program.testLifts = [lift];
+      const ses = startSession(s, { ...s.program.cursor, phase: 'test' });
+      ses.date = date;
+      ses.entries[0].sets = attempts.map(([load, rpe, how]) => (how === 'miss'
+        ? { load, reps: 0, rpe: null, failed: true, done: true }
+        : { load, reps: typeof how === 'number' ? how : 1, rpe, done: true }));
+      s.sessions.push(ses);
+      notes = completeSession(s, ses.id).notes;
+    });
+    return notes;
+  });
+
+  // The heaviest set is the test, not whichever set reads highest.
+  start();
+  let notes = testOn('deadlift', '2026-12-16', [[172.5, 7], [180, 8], [190, 9.5]]);
+  let rec = store.getState().maxes.deadlift;
+  eq(rec.fromLoad, 190, 'a made third is what the max is read from');
+  near(rec.value, e1RM(190, 1, 9.5), 'at the RPE it was called', 0.05);
+  ok(notes.some((n) => /190 × 1 recorded/.test(n.text)), 'and the note names the weight that was lifted', notes.map((n) => n.text).join(' / '));
+
+  // A miss above it answers the RPE call on it.
+  start();
+  notes = testOn('deadlift', '2026-12-16', [[172.5, 7], [180, 8.5], [190, null, 'miss']]);
+  rec = store.getState().maxes.deadlift;
+  eq(rec.fromLoad, 180, 'missed third: the max comes from the 180 that went');
+  eq(rec.value, 180, 'read as everything there was, not as "RPE 8.5, so 190 was there"');
+  eq(rec.fromRPE, 10, 'and stored that way');
+  ok(rec.value < 190, 'never on or above a bar that did not move');
+  ok(notes.some((n) => /190 did not go/.test(n.text)), 'and the note says why', notes.map((n) => n.text).join(' / '));
+
+  // A miss the call never claimed does not touch it.
+  start();
+  testOn('deadlift', '2026-12-16', [[170, 7], [180, 9], [200, null, 'miss']]);
+  rec = store.getState().maxes.deadlift;
+  near(rec.value, e1RM(180, 1, 9), 'a 200 missed says nothing against "180 at RPE 9"', 0.05);
+  eq(rec.fromRPE, 9, 'so the call stands');
+
+  // A double on top, then a miss it would have claimed.
+  start();
+  testOn('deadlift', '2026-12-16', [[170, 8], [175, 8.5, 2], [190, null, 'miss']]);
+  rec = store.getState().maxes.deadlift;
+  ok(e1RM(175, 2, 8.5) >= 190, 'a double at 8.5 claims the 190 (the case this checks)');
+  near(rec.value, Math.min(e1RM(175, 2, 10), 187.5), 'so it is read with nothing left in it', 0.05);
+  ok(rec.value >= 175 && rec.value < 190, 'between what went and what did not', `got ${rec.value}`);
+
+  // A call that stops just short of the miss is still held a step under it,
+  // as the working max is.
+  start();
+  notes = testOn('deadlift', '2026-12-16', [[170, 8], [175, 9, 2], [190, null, 'miss']]);
+  rec = store.getState().maxes.deadlift;
+  ok(e1RM(175, 2, 9) > 187.5 && e1RM(175, 2, 9) < 190, 'a double at 9 reads just under the 190 (the case this checks)');
+  eq(rec.value, 187.5, 'held one step under the miss');
+  eq(rec.fromRPE, 9, 'with the call kept');
+  ok(notes.some((n) => /held a step under it/.test(n.text)), 'and the note says so', notes.map((n) => n.text).join(' / '));
+
+  // The program builds from what was lifted.
+  start();
+  testOn('deadlift', '2026-12-16', [[172.5, 7], [180, 8.5], [190, null, 'miss']]);
+  const wmAfter = store.asOf('2026-12-17', () => workingMaxDetail(store.getState(), 'deadlift'));
+  ok(wmAfter.value < 182.5, 'the working max follows the test down', `got ${wmAfter.value}`);
+
+  // The test week.
+  start();
+  const plan = [{ lift: 'deadlift', date: '2026-12-16' }, { lift: 'squat', date: '2026-12-19' }, { lift: 'bench', date: '2026-12-21' }];
+  eq(testWeekStatus(store.getState(), { today: '2026-12-16' }), null, 'no test week until one is started');
+  store.update((s) => { s.program.testWeek = { start: '2026-12-16', days: plan }; });
+  // A test from before the week started is not part of it.
+  testOn('squat', '2026-12-10', [[150, 8], [157.5, 9], [162.5, 10]]);
+  let w = testWeekStatus(store.getState(), { today: '2026-12-16' });
+  eq(w.count, 0, 'nothing done on day one');
+  eq(w.next.lift, 'deadlift', 'and the first lift is next');
+
+  testOn('deadlift', '2026-12-16', [[172.5, 7], [180, 8], [190, 9.5]]);
+  w = testWeekStatus(store.getState(), { today: '2026-12-17' });
+  eq(w.count, 1, 'deadlift done');
+  eq(w.next.lift, 'squat', 'so squat is next, not deadlift again');
+  eq(w.days[0].done.top.load, 190, 'with the top single');
+  near(w.days[0].done.max, store.getState().maxes.deadlift.value, 'and the max it wrote', 0.001);
+
+  // Discarding the session puts the lift back on the list.
+  const dlId = w.days[0].done.sessionId;
+  store.update((s) => { s.sessions = s.sessions.filter((x) => x.id !== dlId); });
+  eq(testWeekStatus(store.getState(), { today: '2026-12-17' }).next.lift, 'deadlift', 'a discarded test is not done');
+  testOn('deadlift', '2026-12-16', [[172.5, 7], [180, 8], [190, 9.5]]);
+
+  // A bomb-out is still a lift tested.
+  testOn('squat', '2026-12-19', [[170, null, 'miss'], [170, null, 'miss'], [170, null, 'miss']]);
+  w = testWeekStatus(store.getState(), { today: '2026-12-19' });
+  eq(w.days[1].done.top, null, 'three misses: nothing made');
+  eq(w.days[1].done.missed, 3, 'and three missed');
+  eq(w.next.lift, 'bench', 'but squat was tested, and bench is next');
+
+  // It survives a change of program.
+  store.update((s) => { switchProgram(s, ADVANCED_INTENSIFICATION.id, { today: '2026-12-20' }); });
+  eq(testWeekStatus(store.getState(), { today: '2026-12-20' })?.next?.lift, 'bench', 'a program switch does not end it');
+
+  testOn('bench', '2026-12-21', [[95, 7], [100, 8.5], [105, 9.5]]);
+  w = testWeekStatus(store.getState(), { today: '2026-12-21' });
+  ok(w.finished, 'all three done: finished');
+  eq(w.lastDate, '2026-12-21', 'on the day of the last test');
+  eq(w.next, null, 'with nothing next');
+
+  eq(testWeekStatus(store.getState(), { today: isoPlusDays('2026-12-16', TEST_WEEK_DAYS + 1) }), null, 'a test week left open for three weeks lapses');
+}
+
 /* ======================================================================
    done
    ====================================================================== */

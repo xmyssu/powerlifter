@@ -10,7 +10,8 @@ import { resolveDay, startSession, templateOf, resolveAssessment, cyclePlan, loa
          startPostMeet, finishPostMeet, switchProgram, lightWeekDone } from '../program.js';
 import { DELOAD_CHECKLIST, WARMUP, RPE_SCALE, INTERMEDIATE_PL, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION } from '../templates.js';
 import { activeInsights, sessionBriefing, readinessVerdict, READINESS_QUESTIONS, PAIN_PROTOCOL,
-         testReadiness, planTestBlock, testPromotion, restAdvice, TEST_PROMPT_QUIET_DAYS, fmtMax } from '../coach.js';
+         testReadiness, planTestBlock, testPromotion, restAdvice, TEST_PROMPT_QUIET_DAYS, fmtMax,
+         testWeekStatus } from '../coach.js';
 import { byId } from '../exercises.js';
 import { todayISO } from '../store.js';
 import { weighIns, weighInOn, bodyTrend, parseBodyweight, logWeighIn, addDaysISO } from '../body.js';
@@ -50,7 +51,10 @@ function view(ctx) {
   // that asks for a max every morning is an app whose asking means nothing.
   const promo = testPromotion(st);
   const ms = promo.rows;
-  const anyInRange = promo.promote;
+  // A test week already under way is the answer to "go and test it": the
+  // card asking for one would be asking for what is happening.
+  const week = testWeekStatus(st);
+  const anyInRange = promo.promote && !(week && !week.finished);
 
   return html`
     ${raw(header(st, tpl))}
@@ -61,6 +65,8 @@ function view(ctx) {
       ${raw(insights.filter((i) => i.kind !== 'assessment').map(insightCard).join(''))}
 
       ${raw(meetDayBanner(st))}
+
+      ${raw(testWeekCard(st, week, active))}
 
       ${raw(active ? resumeCard(active, resolved) : '')}
 
@@ -102,7 +108,7 @@ function view(ctx) {
         <button class="btn btn--ghost grow" data-pain>${raw(icon('warn'))} Something hurts</button>
       </div>
 
-      ${raw(anyInRange || promo.reason === 'meet' ? '' : `<button class="btn btn--ghost btn--block" data-test>${raw(icon('trophy'))} Test day — go for a single</button>`)}
+      ${raw(anyInRange || promo.reason === 'meet' || (week && !week.finished) ? '' : `<button class="btn btn--ghost btn--block" data-test>${raw(icon('trophy'))} Test day — go for a single</button>`)}
 
       ${raw(anyInRange ? '' : milestoneCard(st, ms, promo))}
 
@@ -211,6 +217,83 @@ function milestoneCard(st, rows, promo) {
   </div>`;
 }
 
+/* ---- test week -------------------------------------------------------- */
+
+const LIFT_LABEL = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift' };
+
+/** "today", "tomorrow", "Sat 19 Dec" — or, once it has gone by, the date and nothing more. */
+function whenLabel(iso) {
+  const d = relDays(iso);
+  if (d === 0) return 'today';
+  if (d === 1) return 'tomorrow';
+  return fmtDate(iso, { weekday: true });
+}
+
+function testRow(d, units, next = null) {
+  const name = LIFT_LABEL[d.lift];
+  if (d.done) {
+    const top = d.done.top;
+    const result = top
+      ? `${fmtLoadBare(top.load)} × ${top.reps}${d.done.max != null ? ` · max ${fmtMax(d.done.max)}` : ''}`
+      : 'nothing made';
+    return `<div class="kv"><span class="kv__k"><span style="color:var(--good)">✓</span> ${esc(name)}</span>
+      <span class="kv__v mono">${esc(result)} <span class="dim" style="font-weight:400">${esc(units)}</span>${d.done.missed ? ` <span class="pill pill--warn">${d.done.missed} missed</span>` : ''}</span></div>`;
+  }
+  const isNext = next && next.lift === d.lift;
+  return `<div class="kv"><span class="kv__k ${isNext ? '' : 'dim'}">${isNext ? `<b>${esc(name)}</b>` : esc(name)}</span><span class="kv__v ${isNext ? '' : 'dim'}" style="font-weight:${isNext ? 600 : 400}">${esc(whenLabel(d.date))}</span></div>`;
+}
+
+/**
+ * The test week on Today: what is done, what is next, and whether today is its
+ * day. Without it a test week was three trips to a sheet that remembered none
+ * of them, and the second trip offered the lift you had already tested first.
+ */
+function testWeekCard(st, week, active) {
+  if (!week) return '';
+  const units = st.profile.units;
+  if (week.finished) {
+    // The results stay up for the day of the last test and the day after it.
+    const since = -relDays(week.lastDate);
+    if (since > 1) return '';
+    return `<div class="card card--accent">
+      <div class="row-between" style="margin-bottom:8px"><span class="eyebrow" style="color:var(--accent)">Test week done</span>${icon('trophy')}</div>
+      ${week.days.map((d) => testRow(d, units)).join('')}
+      <p class="small muted" style="margin-top:10px">These are your maxes now. Every weight the program gives you from Day 1 on is built from them.</p>
+    </div>`;
+  }
+  const next = week.next;
+  const name = LIFT_LABEL[next.lift];
+  const due = relDays(next.date) <= 0;
+  const testing = active && active.phase === 'test';
+  const action = testing ? '' : due
+    ? `<button class="btn btn--primary btn--block" style="margin-top:12px" data-testnext="${next.lift}">${icon('trophy')} Start the ${esc(name.toLowerCase())} test</button>`
+    : `<p class="small muted" style="margin-top:10px">Rest until then. Squat and deadlift want two clear days between them, and a single taken tired measures the tiredness.</p>
+       <button class="btn btn--bare btn--block" style="margin-top:4px" data-test>Test it today anyway</button>`;
+  return `<div class="card card--accent">
+    <div class="eyebrow" style="color:var(--accent);margin-bottom:8px">Test week · ${week.count} of ${week.days.length} done</div>
+    ${week.days.map((d) => testRow(d, units, next)).join('')}
+    ${action}
+    <p class="tiny dim" style="margin-top:10px">Day 1 of the block waits below until the tests are done.</p>
+    <button class="btn btn--bare btn--block" style="margin-top:2px;font-size:.85rem;font-weight:500;opacity:.7" data-testend>End the test week</button>
+  </div>`;
+}
+
+/** Start a test session for one lift and open it. */
+function startTest(ctx, lift, testWeek) {
+  let id = null;
+  ctx.store.update((s) => {
+    if (testWeek !== undefined) {
+      if (testWeek) s.program.testWeek = testWeek; else delete s.program.testWeek;
+    }
+    s.program.testLifts = [lift];
+    const ses = startSession(s, { ...s.program.cursor, phase: 'test' });
+    s.sessions.push(ses);
+    s.activeSessionId = ses.id;
+    id = ses.id;
+  });
+  if (id) ctx.go('session');
+}
+
 /* ---- test day --------------------------------------------------------- */
 
 /**
@@ -224,7 +307,17 @@ function milestoneCard(st, rows, promo) {
 function openTestDay(ctx) {
   const st = ctx.state;
   const units = st.profile.units;
-  const chosen = new Set(['squat', 'bench', 'deadlift']);
+  const week = testWeekStatus(st);
+  const open = week && !week.finished ? week : null;
+  const chosen = new Set(open ? open.days.filter((d) => !d.done).map((d) => d.lift) : ['squat', 'bench', 'deadlift']);
+  // Carrying on with the open week, or starting a new plan: carrying on when
+  // every lift picked is one the week still has to do.
+  const continuing = () => !!open && chosen.size > 0
+    && [...chosen].every((l) => open.days.some((d) => d.lift === l && !d.done));
+  const nextOf = () => (continuing()
+    ? open.days.find((d) => !d.done && chosen.has(d.lift)).lift
+    : chosen.size > 1 ? planTestBlock(st, { lifts: [...chosen] }).order[0] : [...chosen][0]);
+  const goLabel = () => (chosen.size ? `Start the ${LIFT_LABEL[nextOf()].toLowerCase()} test` : 'Pick a lift');
 
   const ready = testReadiness(st);
   const LIFT_NAMES = { squat: 'Squat', bench: 'Bench', deadlift: 'Deadlift' };
@@ -247,6 +340,12 @@ function openTestDay(ctx) {
   };
 
   const planBlock = () => {
+    if (continuing()) {
+      return `<div class="card card--flat">
+        <div class="eyebrow" style="margin-bottom:8px">Your test week, from ${esc(fmtDate(open.start))}</div>
+        ${open.days.map((d) => testRow(d, units)).join('')}
+      </div>`;
+    }
     if (chosen.size < 2) return '';
     const plan = planTestBlock(st, { lifts: [...chosen] });
     return `<div class="card card--flat">
@@ -255,7 +354,7 @@ function openTestDay(ctx) {
         ? `<div class="kv"><span class="kv__k"><b>${esc(fmtDate(d.date))}</b></span>
              <span class="kv__v">${esc(LIFT_NAMES[d.lift])}${d.target ? ` <span class="dim" style="font-weight:400">· ${esc(d.target.label)}</span>` : ''}</span></div>`
         : `<div class="kv"><span class="kv__k dim">${esc(fmtDate(d.date))}</span><span class="kv__v dim" style="font-weight:400">rest</span></div>`).join('')}
-      <p class="cite" style="margin-top:8px">Squat and deadlift draw on the same recovery, so they never sit next to each other; bench barely does. The lift closest to a milestone goes first, while you are freshest. Starting below runs the first one — come back for the others on their days.</p>
+      <p class="cite" style="margin-top:8px">Squat and deadlift draw on the same recovery, so they never sit next to each other; bench barely does. The lift closest to a milestone goes first, while you are freshest. Starting below runs the first one; Today keeps the rest of the week and starts each lift on its day.</p>
     </div>`;
   };
 
@@ -281,10 +380,10 @@ function openTestDay(ctx) {
     title: 'Test day',
     body: `<div class="stack">
       ${readinessBlock()}
-      <p class="muted small">Three attempts each: an opener you could triple, a second you could double, and one real attempt at a weight you have not done. This sits outside your program — it will not move your cycle or touch your training loads.</p>
+      <p class="muted small">Three attempts each: an opener you could triple, a second you could double, and one real attempt at a weight you have not done. This sits outside your program and does not move your cycle. What you lift becomes your max, and the program's weights are built from it from then on.</p>
       <div class="stack-sm">${table()}</div>
       <div data-plan-slot>${planBlock()}</div>
-      <button class="btn btn--primary btn--lg btn--block" data-go>${icon('trophy')} Start test day</button>
+      <button class="btn btn--primary btn--lg btn--block" data-go>${icon('trophy')} <span data-golabel>${esc(goLabel())}</span></button>
     </div>`,
     onMount(root, close) {
       const redrawPlan = () => {
@@ -295,26 +394,24 @@ function openTestDay(ctx) {
         if (cb.checked) chosen.add(cb.dataset.lift); else chosen.delete(cb.dataset.lift);
         const go = $('[data-go]', root);
         if (go) go.disabled = chosen.size === 0;
+        const label = $('[data-golabel]', root);
+        if (label) label.textContent = goLabel();
         redrawPlan();
       });
       $('[data-go]', root).onclick = () => {
         if (!chosen.size) return;
-        // A block is a plan, not a session: start the lift whose day this is and
-        // let the lifter come back for the rest. Loading all three into one
-        // session would be the exact thing the plan above tells them not to do.
-        const first = chosen.size > 1
-          ? planTestBlock(st, { lifts: [...chosen] }).order[0]
-          : [...chosen][0];
-        let id = null;
-        ctx.store.update((s) => {
-          s.program.testLifts = [first];
-          const ses = startSession(s, { ...s.program.cursor, phase: 'test' });
-          s.sessions.push(ses);
-          s.activeSessionId = ses.id;
-          id = ses.id;
-        });
+        // A week is a plan, not a session: start the lift whose day this is and
+        // keep the plan, so Today can start each of the others on its day.
+        // Loading all three into one session would be the exact thing the plan
+        // tells them not to do.
+        const lift = nextOf();
+        let testWeek;                        // undefined: leave any open week as it is
+        if (!continuing() && chosen.size > 1) {
+          const plan = planTestBlock(st, { lifts: [...chosen] });
+          testWeek = { start: todayISO(), days: plan.days.filter((d) => d.kind === 'test').map((d) => ({ lift: d.lift, date: d.date })) };
+        }
         close();
-        if (id) ctx.go('session');
+        startTest(ctx, lift, testWeek);
       };
     },
   });
@@ -876,6 +973,17 @@ function mount(root, ctx) {
   $$('[data-pain]', root).forEach((b) => b.onclick = () => openPain());
   $$('[data-plan]', root).forEach((b) => b.onclick = () => openPlan(ctx));
   $$('[data-test]', root).forEach((b) => b.onclick = () => openTestDay(ctx));
+  $$('[data-testnext]', root).forEach((b) => b.onclick = () => startTest(ctx, b.dataset.testnext));
+  $$('[data-testend]', root).forEach((b) => b.onclick = async () => {
+    const yes = await confirmSheet({
+      title: 'End the test week?',
+      message: 'The lifts you have tested keep their new maxes. The ones you have not are left where they were, and the program carries on from Day 1.',
+      confirmLabel: 'End it',
+    });
+    if (!yes) return;
+    ctx.store.update((s) => { delete s.program.testWeek; });
+    ctx.refresh();
+  });
 
   $$('[data-snooze]', root).forEach((b) => b.onclick = () => {
     const until = new Date();

@@ -1092,6 +1092,64 @@ export function planTestBlock(state, { lifts = ['squat', 'bench', 'deadlift'], s
   return { days, order, span };
 }
 
+/**
+ * How long a test week stays open. Three lifts over six days is the plan; a
+ * week of illness on top of that is still the same test. Past three weeks it
+ * is not a test week any more, it is three unrelated test days, and the app
+ * stops holding a place for the rest.
+ */
+export const TEST_WEEK_DAYS = 21;
+
+/**
+ * Where a test week stands: which of its lifts are done, with what, and which
+ * comes next.
+ *
+ * The plan is stored when the week starts (`program.testWeek`, the dates
+ * `planTestBlock` gave it); everything else is read off the log. A lift is done
+ * once a test session on or after the start has a logged attempt for it, made
+ * or missed, so discarding a test session puts the lift back on the list and
+ * nothing has to be kept in step by hand. A lift tested more than once counts
+ * its latest day.
+ *
+ * Returns null when there is no test week, or one that has gone stale.
+ */
+export function testWeekStatus(state, { today = todayISO() } = {}) {
+  const tw = state.program?.testWeek;
+  if (!tw?.start || !tw.days?.length) return null;
+  if (daysBetween(tw.start, today) > TEST_WEEK_DAYS) return null;
+  const tests = (state.sessions || [])
+    .filter((x) => x.status === 'done' && x.phase === 'test' && x.date >= tw.start)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const days = tw.days.map((d) => {
+    let done = null;
+    for (const ses of tests) {
+      const e = ses.entries.find((x) => x.slotKey === `test_${d.lift}`);
+      const sets = (e?.sets || []).filter((x) => x.done && x.load > 0);
+      if (!sets.length) continue;
+      const made = sets.filter((x) => !x.failed && x.reps >= 1);
+      const top = made.length ? made.reduce((a, b) => (b.load > a.load ? b : a), made[0]) : null;
+      const rec = state.maxes?.[d.lift];
+      done = {
+        date: ses.date, sessionId: ses.id,
+        top: top ? { load: top.load, reps: top.reps } : null,
+        missed: sets.filter((x) => x.failed).length,
+        max: rec?.source === 'tested' && rec.date === ses.date ? rec.value : null,
+      };
+    }
+    return { ...d, done };
+  });
+  const next = days.find((d) => !d.done) || null;
+  const doneDates = days.filter((d) => d.done).map((d) => d.done.date).sort();
+  return {
+    start: tw.start,
+    days,
+    next,
+    finished: !next,
+    count: days.filter((d) => d.done).length,
+    lastDate: doneDates.length ? doneDates[doneDates.length - 1] : null,
+  };
+}
+
 /* ======================================================================
    Milestones — the numbers that actually feel like something
    ====================================================================== */
