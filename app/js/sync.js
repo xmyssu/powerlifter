@@ -379,6 +379,8 @@ function labelFor(st, ses) {
   if (ses.phase === 'painWeek') return `High-rep week · Day ${ses.day}${focus}`;
   if (ses.phase === 'meetWeek') return `Meet week · Day ${ses.day}${focus}`;
   if (ses.phase === 'postMeet') return `Post-meet week · Day ${ses.day}`;
+  if (ses.phase === 'test') return 'Test day';
+  if (ses.phase === 'practice') return ses.practiceKind === 'primer' ? 'Practice · Primer' : 'Practice · Opener singles';
   return `C${ses.cycle} W${ses.week} · Day ${ses.day}${focus}`;
 }
 
@@ -500,6 +502,8 @@ function sessionRow(st, ses) {
  * not credit an old session with beating a lift it was later beaten by.
  */
 function prsFor(st, ses) {
+  // Practice singles measure nothing, so they cannot beat anything either.
+  if (ses.phase === 'practice') return [];
   const startedAt = (id) => st.sessions.find((x) => x.id === id)?.startedAt || '';
   const mine = startedAt(ses.id);
   const unit = st.profile.units;
@@ -732,7 +736,8 @@ function closesWeek(ses) {
  * however many rest days came between — or, when it was cut short by a switch
  * of program or an early end to the light week, on the first session of
  * whatever came next. `closedAt` is null while it is still open. A test day
- * sits outside the program, so it joins whichever week it fell in.
+ * or a practice session sits outside the program, so it joins whichever week
+ * it fell in.
  */
 export function trainingWeeks(sessions) {
   const done = (sessions || []).filter((x) => x.status === 'done').sort(byWhen);
@@ -740,7 +745,7 @@ export function trainingWeeks(sessions) {
   let open = null;
   const close = (w, ses) => { w.closedAt = ses.endedAt || `${ses.date}T23:59:59`; };
   for (const ses of done) {
-    if (ses.phase === 'test') {
+    if (ses.phase === 'test' || ses.phase === 'practice') {
       if (!open) { open = { id: null, sessions: [], closedAt: null }; weeks.push(open); }
       open.sessions.push(ses);
       continue;
@@ -796,7 +801,7 @@ function weeklyRollup(st, { now = Date.now() } = {}) {
   if (!Number.isFinite(closed) || now - closed > WEEKLY_FRESH_HOURS * 3600e3) return null;
 
   const list = week.sessions;
-  const inPlan = list.filter((x) => x.phase !== 'test');
+  const inPlan = list.filter((x) => x.phase !== 'test' && x.phase !== 'practice');
   const head = inPlan[0];
   const first = list[0].date;
   const last = list[list.length - 1].date;

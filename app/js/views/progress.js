@@ -497,7 +497,7 @@ function openWeighIn(ctx, date) {
  * a technique day, a deload or a test is not chasing anything.
  */
 function sessionPRs(st, ses) {
-  if (['deload', 'test', 'meetWeek', 'postMeet', 'painWeek'].includes(ses.phase)) return [];
+  if (['deload', 'test', 'practice', 'meetWeek', 'postMeet', 'painWeek'].includes(ses.phase)) return [];
   const out = [];
   for (const e of ses.entries || []) {
     if (!(e.sets || []).some((x) => x.done && !x.failed && x.load > 0)) continue;
@@ -594,7 +594,7 @@ function openDay(ctx, iso) {
   sheet({
     title: fmtDate(iso),
     body: `<div class="stack-sm">${list.map((s) => `<button class="hist" data-pick="${esc(s.id)}">
-      <div class="hist__body"><div class="hist__t">Day ${esc(s.day)}${s.phase === 'deload' ? ' · Deload' : s.phase === 'test' ? ' · Test day' : ''}</div></div>${icon('chevron', 'dim')}
+      <div class="hist__body"><div class="hist__t">${s.phase === 'test' ? 'Test day' : s.phase === 'practice' ? 'Practice singles' : `Day ${esc(s.day)}${s.phase === 'deload' ? ' · Deload' : ''}`}</div></div>${icon('chevron', 'dim')}
     </button>`).join('')}</div>`,
     onMount(root) {
       $$('[data-pick]', root).forEach((b) => b.onclick = () => openSession(ctx, b.dataset.pick));
@@ -621,7 +621,7 @@ function historyTab(st) {
       return `<button class="hist" data-session="${esc(s.id)}">
         <div class="hist__date">${esc(fmtDate(s.date))}</div>
         <div class="hist__body">
-          <div class="hist__t">${esc(s.phase === 'deload' ? 'Deload' : s.phase === 'painWeek' ? 'High-rep week' : s.phase === 'meetWeek' ? 'Meet week' : s.phase === 'postMeet' ? 'Post-meet week' : s.phase === 'test' ? 'Test day' : `Cycle ${s.cycle} · Week ${s.week}`)} · Day ${esc(s.day)}${day ? ` · ${esc(day.label)}` : ''}</div>
+          <div class="hist__t">${s.phase === 'test' ? 'Test day' : s.phase === 'practice' ? `Practice singles${s.practiceKind === 'primer' ? ' · Primer' : ''}` : `${esc(s.phase === 'deload' ? 'Deload' : s.phase === 'painWeek' ? 'High-rep week' : s.phase === 'meetWeek' ? 'Meet week' : s.phase === 'postMeet' ? 'Post-meet week' : `Cycle ${s.cycle} · Week ${s.week}`)} · Day ${esc(s.day)}${day ? ` · ${esc(day.label)}` : ''}`}</div>
           <div class="hist__s">${sets.length} sets · ${Math.round(tonnage).toLocaleString()} ${esc(units)}${s.corrections?.length ? ' · corrected' : ''}</div>
         </div>
         ${icon('chevron', 'dim')}
@@ -641,7 +641,7 @@ function openSession(ctx, id) {
   const foreign = units !== st.profile.units;
 
   sheet({
-    title: `${fmtDate(ses.date)} — Day ${ses.day}`,
+    title: `${fmtDate(ses.date)} — ${ses.phase === 'test' ? 'Test day' : ses.phase === 'practice' ? 'Practice singles' : `Day ${ses.day}`}`,
     body: `<div class="stack">
       ${foreign ? `<div class="banner">Logged in ${esc(units)}, before you switched to ${esc(st.profile.units)}. Shown as recorded.</div>` : ''}
       ${ses.entries.map((e) => `

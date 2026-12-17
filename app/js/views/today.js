@@ -7,8 +7,9 @@ import { fmtLoadBare, plateBreakdown, fmtRPE } from '../rpe.js';
 import { resolveDay, startSession, templateOf, resolveAssessment, cyclePlan, loadingWeeks, resolveTestDay,
          attemptsFor, discardSession, exitPeak, loadOptsForSlot, resolvePeakPrompt, startPeakNow,
          peakStatus, daysUntil, warmupFor, pctCaption, PEAK_WEEKS, PEAK_MIN_DAYS,
-         startPostMeet, finishPostMeet, switchProgram, lightWeekDone } from '../program.js';
-import { DELOAD_CHECKLIST, WARMUP, RPE_SCALE, INTERMEDIATE_PL, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION } from '../templates.js';
+         startPostMeet, finishPostMeet, switchProgram, lightWeekDone, practiceLoad } from '../program.js';
+import { DELOAD_CHECKLIST, WARMUP, RPE_SCALE, INTERMEDIATE_PL, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION,
+         PRACTICE_KINDS } from '../templates.js';
 import { activeInsights, sessionBriefing, readinessVerdict, READINESS_QUESTIONS, PAIN_PROTOCOL,
          testReadiness, planTestBlock, testPromotion, restAdvice, TEST_PROMPT_QUIET_DAYS, fmtMax,
          testWeekStatus } from '../coach.js';
@@ -109,6 +110,8 @@ function view(ctx) {
       </div>
 
       ${raw(anyInRange || promo.reason === 'meet' || (week && !week.finished) ? '' : `<button class="btn btn--ghost btn--block" data-test>${raw(icon('trophy'))} Test day — go for a single</button>`)}
+
+      ${raw(active ? '' : `<button class="btn btn--ghost btn--block" data-practice>${raw(icon('target'))} Practice singles — not a test</button>`)}
 
       ${raw(anyInRange ? '' : milestoneCard(st, ms, promo))}
 
@@ -419,6 +422,99 @@ function openTestDay(ctx) {
   });
 }
 
+/* ---- practice singles ---------------------------------------------------- */
+
+/**
+ * A single or two outside the program that does not count as a test.
+ *
+ * The test day writes what it is given into the maxes, so it is the wrong place
+ * for the singles the book puts before a max — opener practice a week out and a
+ * primer a day or two out. This is that place. The kind and the lifts default
+ * to what an open test week is about to need: a primer for the next lift when
+ * its test is a day or two off, otherwise the opener practice for the lifts
+ * still to test.
+ */
+function openPractice(ctx) {
+  const st = ctx.state;
+  const units = st.profile.units;
+  const week = testWeekStatus(st);
+  const open = week && !week.finished ? week : null;
+  const nextIn = open?.next ? relDays(open.next.due || open.next.date) : null;
+  let kind = nextIn != null && nextIn >= 1 && nextIn <= 2 ? 'primer' : 'opener';
+  const chosen = new Set(open
+    ? (kind === 'primer' ? [open.next.lift] : open.days.filter((d) => !d.done).map((d) => d.lift))
+    : ['squat', 'bench', 'deadlift']);
+
+  const kindRows = () => Object.entries(PRACTICE_KINDS).map(([k, spec]) => `<label class="pick" style="cursor:pointer">
+      <input type="radio" name="practice-kind" data-kind="${k}" ${k === kind ? 'checked' : ''} style="margin-right:10px">
+      <div class="pick__body">
+        <div class="pick__title">${esc(spec.label)}</div>
+        <div class="pick__sub">${esc(spec.short)}</div>
+      </div>
+    </label>`).join('');
+
+  const liftRows = () => ['squat', 'bench', 'deadlift'].map((lift) => {
+    const load = practiceLoad(st, lift, kind);
+    return `<label class="pick" style="cursor:pointer">
+      <input type="checkbox" data-lift="${lift}" ${chosen.has(lift) ? 'checked' : ''} style="margin-right:10px">
+      <div class="pick__body">
+        <div class="pick__title">${esc(LIFT_LABEL[lift])}</div>
+        <div class="pick__sub mono">${load != null ? `${fmtLoadBare(load)} ${esc(units)} × 1` : 'no estimate yet — work up by feel'}</div>
+      </div>
+    </label>`;
+  }).join('');
+
+  sheet({
+    title: 'Practice singles',
+    body: `<div class="stack">
+      <p class="muted small">A heavy single to keep a max weight familiar before a test, or a light one to wake a lift up. It does not count as a test: your maxes, estimates and records stay as they are, and your cycle and test week do not move.</p>
+      <div class="stack-sm">${kindRows()}</div>
+      <p class="tiny dim" data-why>${esc(PRACTICE_KINDS[kind].why)}</p>
+      <div class="stack-sm" data-lifts>${liftRows()}</div>
+      <p class="tiny dim">A single that does not go up is still remembered, so the app will not plan an attempt above it.</p>
+      <button class="btn btn--primary btn--lg btn--block" data-go ${chosen.size ? '' : 'disabled'}>${icon('target')} Start practice</button>
+    </div>`,
+    onMount(root, close) {
+      const wireLifts = () => $$('[data-lift]', root).forEach((cb) => cb.onchange = () => {
+        if (cb.checked) chosen.add(cb.dataset.lift); else chosen.delete(cb.dataset.lift);
+        const go = $('[data-go]', root);
+        if (go) go.disabled = chosen.size === 0;
+      });
+      wireLifts();
+      $$('[data-kind]', root).forEach((r) => r.onchange = () => {
+        if (!r.checked) return;
+        kind = r.dataset.kind;
+        // The weights are the kind's: an opener and a primer are different bars.
+        const lifts = $('[data-lifts]', root);
+        if (lifts) lifts.innerHTML = liftRows();
+        const why = $('[data-why]', root);
+        if (why) why.textContent = PRACTICE_KINDS[kind].why;
+        wireLifts();
+      });
+      $('[data-go]', root).onclick = () => {
+        if (!chosen.size) return;
+        // In the order the lifts are taken in on a meet day.
+        const lifts = ['squat', 'bench', 'deadlift'].filter((l) => chosen.has(l));
+        close();
+        startPractice(ctx, lifts, kind);
+      };
+    },
+  });
+}
+
+/** Start a practice session and open it. */
+function startPractice(ctx, lifts, kind) {
+  let id = null;
+  ctx.store.update((s) => {
+    s.program.practice = { lifts, kind };
+    const ses = startSession(s, { ...s.program.cursor, phase: 'practice' });
+    s.sessions.push(ses);
+    s.activeSessionId = ses.id;
+    id = ses.id;
+  });
+  if (id) ctx.go('session');
+}
+
 /* ---- header ----------------------------------------------------------- */
 
 function header(st, tpl) {
@@ -515,7 +611,7 @@ function resumeCard(active, resolved) {
   return `<div class="card card--accent">
     <div class="row-between">
       <div>
-        <div class="eyebrow" style="color:var(--accent)">${esc(active.phase === 'test' ? 'Test day in progress' : 'Session in progress')}</div>
+        <div class="eyebrow" style="color:var(--accent)">${esc(active.phase === 'test' ? 'Test day in progress' : active.phase === 'practice' ? 'Practice singles in progress' : 'Session in progress')}</div>
         <div class="small" style="margin-top:3px">${logged} of ${total} sets logged</div>
       </div>
       <button class="btn btn--bare" data-discard style="color:var(--bad);flex:0 0 auto">Discard</button>
@@ -975,6 +1071,7 @@ function mount(root, ctx) {
   $$('[data-pain]', root).forEach((b) => b.onclick = () => openPain());
   $$('[data-plan]', root).forEach((b) => b.onclick = () => openPlan(ctx));
   $$('[data-test]', root).forEach((b) => b.onclick = () => openTestDay(ctx));
+  $$('[data-practice]', root).forEach((b) => b.onclick = () => openPractice(ctx));
   $$('[data-testnext]', root).forEach((b) => b.onclick = () => startTest(ctx, b.dataset.testnext));
   $$('[data-testend]', root).forEach((b) => b.onclick = async () => {
     const yes = await confirmSheet({

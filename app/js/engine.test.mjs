@@ -4933,6 +4933,154 @@ hr('36. What a test day records, and the test week');
   eq(dues('2026-12-17'), ',2026-12-20', 'bench stays on its planned day though it could go sooner');
 }
 
+hr('37. Practice singles do not count as a test');
+{
+  const { testWeekStatus } = await import('./coach.js');
+  const { resolvePracticeDay, practiceLoad } = await import('./program.js');
+  const { PRACTICE_KINDS } = await import('./templates.js');
+  const start = () => store.update((s) => {
+    Object.assign(s, store.defaultState());
+    s.onboarded = true;
+    s.profile.units = 'kg';
+    s.maxes = { squat: { value: 160, date: '2026-10-16', source: 'tested' }, bench: { value: 100, date: '2026-10-17', source: 'tested' },
+                deadlift: { value: 180, date: '2026-10-16', source: 'tested' } };
+    s.program = buildProgram({ templateId: ADVANCED_ACCUMULATION.id, startDate: '2026-12-16' });
+  });
+  // One practice session: each single [load, rpe] or [load, null, 'miss'].
+  const practiceOn = (lifts, date, singles, kind = 'opener') => store.asOf(date, () => {
+    let notes = [];
+    let id = null;
+    store.update((s) => {
+      s.program.practice = { lifts, kind };
+      const ses = startSession(s, { ...s.program.cursor, phase: 'practice' });
+      ses.date = date;
+      ses.entries.forEach((e, i) => {
+        e.sets = (singles[i] || []).map(([load, rpe, how]) => (how === 'miss'
+          ? { load, reps: 0, rpe: null, failed: true, done: true }
+          : { load, reps: 1, rpe, done: true }));
+      });
+      s.sessions.push(ses);
+      id = ses.id;
+      notes = completeSession(s, ses.id).notes;
+    });
+    return { notes, id };
+  });
+  const testOn = (lift, date, attempts) => store.asOf(date, () => store.update((s) => {
+    s.program.testLifts = [lift];
+    const ses = startSession(s, { ...s.program.cursor, phase: 'test' });
+    ses.date = date;
+    ses.entries[0].sets = attempts.map(([load, rpe]) => ({ load, reps: 1, rpe, done: true }));
+    s.sessions.push(ses);
+    completeSession(s, ses.id);
+  }));
+
+  // The day itself.
+  start();
+  let st = store.getState();
+  let day = resolvePracticeDay(st, { lifts: ['squat', 'bench'], kind: 'opener' });
+  eq(day.phase, 'practice', 'a practice day has its own phase');
+  ok(day.isPractice && !day.isTest, 'and is not a test day');
+  eq(day.slots.map((x) => x.slotKey).join(), 'practice_squat,practice_bench', 'only the lifts asked for, in meet order');
+  eq(day.slots[0].plannedLoad, attemptsFor(st, 'squat', { platform: false, test: true }).opener, 'opener practice loads the test day\'s own opener');
+  eq(day.slots[0].sets, 1, 'one single');
+  eq(day.slots[0].rpeRange.join('-'), '7.5-8.5', 'at the book\'s 7.5-8.5');
+  ok(!chasesPR(st, day, day.slots[0]), 'and no weight to beat');
+  const primer = resolvePracticeDay(st, { lifts: ['bench'], kind: 'primer' });
+  eq(primer.slots[0].plannedLoad, roundToLoadable(easyMaxDetail(st, 'bench').value * PRACTICE_KINDS.primer.pct / 100, st.profile),
+    'a primer is 77.5% of the max the test would open from');
+  eq(primer.slots[0].rpeMax, 5, 'capped at RPE 5');
+  eq(practiceLoad(st, 'bench', 'primer'), primer.slots[0].plannedLoad, 'and the sheet shows the same weight');
+  ok(isSubmaximalSlot(st, 'practice_squat'), 'practice work is submaximal by definition, so no record board counts it');
+
+  // Logging one changes nothing the app keeps.
+  start();
+  testOn('squat', '2026-12-10', [[150, 7], [157.5, 8.5]]);
+  store.update((s) => { s.program.testWeek = { start: '2026-12-18', days: [{ lift: 'deadlift', date: '2026-12-19' }, { lift: 'squat', date: '2026-12-22' }] }; });
+  st = store.getState();
+  const before = {
+    maxes: JSON.stringify(st.maxes),
+    cursor: JSON.stringify(st.program.cursor),
+    working: store.asOf('2026-12-17', () => workingMaxDetail(store.getState(), 'squat')).value,
+    estimate: store.asOf('2026-12-17', () => bestEstimateDetail(store.getState(), 'squat'))?.value ?? null,
+    trend: strengthTrend(st, 'squat').length,
+  };
+  let r = practiceOn(['squat', 'deadlift'], '2026-12-17', [[[147.5, 8]], [[167.5, 8]]]);
+  st = store.getState();
+  const ses = st.sessions.find((x) => x.id === r.id);
+  eq(ses.status, 'done', 'the session is logged');
+  eq(ses.practiceKind, 'opener', 'with its kind');
+  eq(JSON.stringify(st.maxes), before.maxes, 'no max is written');
+  eq(JSON.stringify(st.program.cursor), before.cursor, 'the cycle does not move');
+  eq(store.asOf('2026-12-17', () => workingMaxDetail(store.getState(), 'squat')).value, before.working, 'the working max is untouched');
+  eq(store.asOf('2026-12-17', () => bestEstimateDetail(store.getState(), 'squat'))?.value ?? null, before.estimate, 'and so is the estimate');
+  eq(strengthTrend(st, 'squat').length, before.trend, 'nothing is added to the trend');
+  const tw = testWeekStatus(st, { today: '2026-12-19' });
+  eq(tw.count, 0, 'a deadlift practice single does not tick off the deadlift test');
+  eq(tw.next.lift, 'deadlift', 'which is still next');
+  ok(r.notes.some((n) => n.kind === 'practice' && /looks right/.test(n.title)), 'an RPE 8 single at the opener: the opener stands', r.notes.map((n) => n.title).join(' / '));
+
+  // The readiness check does not take a few singles for a hard session, nor for where the program is.
+  store.update((s) => {
+    const d = startSession(s, { ...s.program.cursor, phase: 'deload' });
+    d.date = '2026-12-14';
+    d.entries.forEach((e) => { e.sets = e.sets.map((x) => ({ ...x, load: x.load || 60, reps: 1, rpe: 5, done: true })); });
+    d.status = 'done';
+    s.sessions.push(d);
+  });
+  const ready = testReadiness(store.getState(), { today: '2026-12-19' });
+  ok(!ready.factors.some((f) => /off a hard session/.test(f.label) && /Two|One/.test(f.label)),
+    'practice singles two days ago are not a hard session', ready.factors.map((f) => f.label).join(' / '));
+  ok(ready.factors.some((f) => f.label === 'Post-deload, cycle not started'), 'and the program is still where the deload left it',
+    ready.factors.map((f) => f.label).join(' / '));
+
+  // What the single says about the opener.
+  start();
+  const planned = attemptsFor(store.getState(), 'squat', { platform: false, test: true }).opener;
+  r = practiceOn(['squat'], '2026-12-17', [[[planned, 9.5]]]);
+  let n = r.notes.find((x) => x.kind === 'practice');
+  ok(n && /lighter/.test(n.title), 'an opener that felt like 9.5: open lighter', n?.title);
+  const triple = roundToLoadable(loadFor(e1RM(planned, 1, 9.5), 3, 10), store.getState().profile);
+  ok(triple < planned && n.text.includes(`Open at ${triple}`), 'at a weight that single says you could triple', n?.text);
+  start();
+  r = practiceOn(['squat'], '2026-12-17', [[[planned, 6.5]]]);
+  n = r.notes.find((x) => x.kind === 'practice');
+  ok(n && /moved well/.test(n.title) && n.text.includes(`opener at ${planned}`), 'an easy one does not raise the opener', n?.text);
+  start();
+  r = practiceOn(['squat'], '2026-12-17', [[[planned - 10, 8]]]);
+  n = r.notes.find((x) => x.kind === 'practice');
+  ok(n && /lighter/.test(n.title), 'a lighter single at RPE 8 already reads under the opener', n?.text);
+  start();
+  r = practiceOn(['bench'], '2026-12-17', [[[85, 7]]], 'primer');
+  n = r.notes.find((x) => x.kind === 'practice');
+  ok(n && /heavy/.test(n.title), 'a primer taken at RPE 7 is called heavy', n?.text);
+  start();
+  r = practiceOn(['bench'], '2026-12-17', [[[77.5, 4.5]]], 'primer');
+  eq(r.notes.length, 0, 'a primer at RPE 4.5 needs no comment');
+
+  // A miss is still a miss.
+  start();
+  practiceOn(['squat'], '2026-12-17', [[[155, null, 'miss']]]);
+  st = store.getState();
+  const miss = missedAttempts(st, { lift: 'squat' });
+  eq(miss.length, 1, 'a practice single that did not go up is remembered');
+  eq(miss[0].load, 155, 'at its weight');
+  ok(store.asOf('2026-12-18', () => workingMaxDetail(store.getState(), 'squat')).value < 155, 'and nothing is planned on or above it');
+
+  // Discarding one unwinds it.
+  start();
+  let pid = null;
+  store.update((s) => {
+    s.program.practice = { lifts: ['bench'], kind: 'primer' };
+    const p = startSession(s, { ...s.program.cursor, phase: 'practice' });
+    s.sessions.push(p);
+    pid = p.id;
+  });
+  store.update((s) => { discardSession(s, pid); });
+  st = store.getState();
+  eq(st.program.practice, undefined, 'discarding a practice session clears it');
+  eq(st.sessions.length, 0, 'and leaves nothing behind');
+}
+
 /* ======================================================================
    done
    ====================================================================== */

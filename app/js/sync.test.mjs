@@ -792,6 +792,21 @@ const rollupOf = async (sessions) => {
   ok(w.sets > 4 * 4, 'while the test day\'s singles are in the volume', `${w.sets}`);
 }
 
+/* ---- so does a practice session, and it says what it was ---- */
+{
+  const practice = trainingDay('prc', 3, { day: 0, phase: 'practice' });
+  practice.practiceKind = 'opener';
+  practice.entries = [{ slotKey: 'practice_squat', exerciseId: SQUAT, targetSets: 1, targetReps: 1, sets: [
+    { load: 147.5, reps: 1, rpe: 8, done: true }] }];
+  const w = await rollupOf([trainingDay('p1', 5, { day: 1 }), trainingDay('p2', 4, { day: 2 }), practice,
+                            trainingDay('p3', 2, { day: 3 }), trainingDay('p4', 0, { day: 4 })]);
+  ok(!!w, 'practice singles in the middle of a week do not split it');
+  eq(w.sessions, 4, 'and are not one of its program days');
+  const row = sent.body.sessions.find((s) => s.key === 'prc');
+  eq(row?.label, 'Practice · Opener singles', 'the session is named for what it was', row?.label);
+  eq(sent.body.sessions.find((s) => s.key === 'p1')?.label.includes('Day 1'), true, 'program days keep their names');
+}
+
 /* ---- a deload week says so once ---- */
 {
   const w = await rollupOf([1, 2, 3, 4].map((d, i) => trainingDay(`dl${d}`, [6, 4, 2, 1][i], { day: d, week: 4, phase: 'deload' })));

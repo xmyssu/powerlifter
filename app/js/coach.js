@@ -334,6 +334,7 @@ export function trainingRhythm(state, { today = todayISO() } = {}) {
   // session" — rather than by the role, which on its own reads as "you trained
   // strength yesterday".
   const lastLabel = last.phase === 'test' ? 'a test day'
+    : last.phase === 'practice' ? 'practice singles'
     : last.phase === 'meetWeek' ? `meet week, day ${last.day}`
     : last.phase === 'postMeet' ? `post-meet day ${last.day}, a light session`
     : lastDef ? `day ${last.day}, your ${lastDef.label.toLowerCase()} session`
@@ -844,7 +845,10 @@ export function testReadiness(state, { today = todayISO() } = {}) {
   /* --- 1. time since real work ------------------------------------- */
   const lastAny = done[done.length - 1].date;
   const sinceAny = daysBetween(lastAny, today);
+  // A practice single is a few minutes of work at RPE 8 at most: it is what the
+  // book has you do in the days before a max, not something to recover from.
   const hard = done.filter((x) => {
+    if (x.phase === 'practice') return false;
     const e = sessionEffort(x);
     return (e.rpe ?? e.target ?? 0) >= HARD_RPE;
   });
@@ -866,7 +870,10 @@ export function testReadiness(state, { today = todayISO() } = {}) {
   /* --- 2. where you sit in the wave -------------------------------- */
   const cur = state.program?.cursor;
   const weeks = state.program ? loadingWeeks(state.program) : 3;
-  const lastPhase = done[done.length - 1].phase;
+  // Where the program last left off. A test day or practice singles sit outside
+  // it, so the session before them is the one that says where in the wave you are.
+  const inPlan = done.filter((x) => x.phase !== 'test' && x.phase !== 'practice');
+  const lastPhase = inPlan.length ? inPlan[inPlan.length - 1].phase : null;
   if (lastPhase === 'deload' && cur?.week === 1) {
     ok('Post-deload, cycle not started', 'The freshest point the program ever puts you at. This is the window.');
   } else if (cur?.phase === 'deload') {

@@ -11,7 +11,7 @@
    ========================================================================== */
 
 import { TEMPLATES, INTERMEDIATE_PL, INTERMEDIATE_PEAK, PEAK_DAYS, EMPHASIS,
-         incrementFor, assessDeload, TEST_DAY, WARMUP, POST_MEET } from './templates.js';
+         incrementFor, assessDeload, TEST_DAY, PRACTICE_DAY, PRACTICE_KINDS, WARMUP, POST_MEET } from './templates.js';
 import { SLOT_DEFAULTS, SLOT_TRADES, byId, optionsForSlot } from './exercises.js';
 import { e1RM, loadFor, roundToLoadable, pctOf1RM, normalizeRPE, convertLoad, loadBand, minIncrement,
          loadStep, gridFloor, isLadder, rpeFor, fmtLoadBare, fmtRPE, RPE_TOLERANCE, PLATE_PRESETS,
@@ -408,6 +408,7 @@ const SLOT_REGISTRY = (() => {
   for (const tpl of Object.values(TEMPLATES)) for (const d of tpl.days) for (const s of d.slots) add(d, s, true);
   for (const d of Object.values(PEAK_DAYS)) for (const s of d.slots) add(d, s, false);
   for (const s of TEST_DAY.slots) add(TEST_DAY, s, false);
+  for (const s of PRACTICE_DAY.slots) add(PRACTICE_DAY, s, false);
   for (const d of POST_MEET.days) for (const s of d.slots) add(d, s, false);
   return out;
 })();
@@ -497,6 +498,8 @@ function isSubmaximalWork(day, slot) {
   // The opener day is a technique-adjacent single at RPE 8 seven days out, and
   // it says so itself. It is the one light-looking day that does measure.
   if (day?.countsForMax) return false;
+  // A practice single is taken to measure nothing, whatever RPE it went at.
+  if (day?.practice) return true;
   if (slot?.technique) return true;
   if (!SUBMAXIMAL_ROLES.has(day?.role)) return false;
   // An accessory that happens to share a day with technique work is not
@@ -644,7 +647,7 @@ const SAME_JOB = new Map();
  */
 export function exerciseE1RMDetail(state, exerciseId, { lookback = 6, window = 3 } = {}) {
   const hist = exerciseHistory(state, exerciseId)
-    .filter((h) => h.phase !== 'deload' && h.phase !== 'meetWeek' && h.phase !== 'postMeet')
+    .filter((h) => h.phase !== 'deload' && h.phase !== 'meetWeek' && h.phase !== 'postMeet' && h.phase !== 'practice')
     .slice(-lookback);
   return estimateFrom(hist, window);
 }
@@ -897,7 +900,7 @@ export function liftRecord(state, slotKey, { exerciseId = null, sets = null, rep
  */
 export function chasesPR(state, resolved, slot) {
   if (!resolved || !slot || slot.timed) return false;
-  if (resolved.isTest || resolved.isMeet || resolved.isPostMeet || resolved.isPainWeek) return false;
+  if (resolved.isTest || resolved.isPractice || resolved.isMeet || resolved.isPostMeet || resolved.isPainWeek) return false;
   if (resolved.isDeload || slot.slotDeload) return false;
   // Peak weeks 1 and 2, and the mains that keep climbing in week 3, are loading.
   if (resolved.peakKind && resolved.peakKind !== 'load' && resolved.peakKind !== 'week3') return false;
@@ -1925,6 +1928,156 @@ export function resolveTestDay(state, { lifts = null, platform = false, meet = f
   };
 }
 
+/**
+ * Practice singles: one single per lift, outside the program, that records
+ * nothing (see `PRACTICE_DAY`).
+ *
+ * The opener kind loads the test day's own opener — the book's opener practice
+ * is "work up to your proposed openers", so the weight practised is the weight
+ * the test will open with, off the same conservative max (`attemptsFor`). The
+ * primer loads the book's 77.5% (p. 268) of that max, to be taken at RPE 5 or
+ * under. Either is a suggestion: the lifter's gym decides the plates, and the
+ * card says which way to move if the bar disagrees.
+ */
+export function resolvePracticeDay(state, { lifts = null, kind = 'opener' } = {}) {
+  const k = PRACTICE_KINDS[kind] ? kind : 'opener';
+  const spec = PRACTICE_KINDS[k];
+  const wanted = lifts && lifts.length ? lifts : PRACTICE_DAY.slots.map((s) => s.lift);
+  const opts = {
+    barWeight: state.profile.barWeight,
+    plates: state.profile.plates,
+    microplates: state.profile.microplates,
+  };
+
+  const slots = PRACTICE_DAY.slots
+    .filter((slot) => wanted.includes(slot.lift))
+    .map((slot, i) => {
+      const load = practiceLoad(state, slot.lift, k, opts);
+      const exId = competitionChoice(state, slot.lift) || SLOT_DEFAULTS[slot.slotType] || null;
+      return {
+        index: i,
+        slot,
+        slotKey: slot.key,
+        exerciseId: exId,
+        exercise: byId(exId),
+        role: 'main',
+        sets: 1,
+        reps: 1,
+        targetRPE: null,
+        rpeRange: spec.rpeRange ? [...spec.rpeRange] : null,
+        rpeMax: spec.rpeMax ?? null,
+        pct: null,
+        timed: false,
+        prescription: null,
+        plannedLoad: load,
+        loadRange: null,
+        loadSource: load != null ? 'practice' : 'discover',
+        loadNote: load == null
+          ? (k === 'primer'
+            ? 'No estimate yet for this lift. One easy single, RPE 5 at most.'
+            : 'No estimate yet for this lift. Work up to a single at about RPE 8 and stop there.')
+          : k === 'primer'
+            ? `${fmtLoadBare(load)} is ${spec.pct}% of ${maxBasisLabel(easyMaxDetail(state, slot.lift), slot.lift)}. One single at RPE 5 or under, then stop. This does not count as a test and changes no max.`
+            : `${fmtLoadBare(load)} is the opener a test day would give you today. It should feel like RPE 7.5-8.5. If it felt like 7 or easier, one more single a jump heavier is fine. Then stop. This does not count as a test and changes no max.`,
+        rpeCheckLoad: null,
+        increment: null,
+        lastTime: null,
+      };
+    });
+
+  return {
+    template: templateOf(state.program),
+    dayDef: PRACTICE_DAY,
+    cycle: state.program?.cursor?.cycle ?? 1,
+    week: state.program?.cursor?.week ?? 1,
+    day: PRACTICE_DAY.n,
+    phase: 'practice',
+    practiceKind: k,
+    isDeload: false,
+    isPainWeek: false,
+    isTest: false,
+    isPractice: true,
+    label: spec.label,
+    scheduleNote: null,
+    why: spec.why,
+    title: spec.label,
+    slots,
+  };
+}
+
+/** The weight a practice single is loaded at, or null with no max to work from. */
+export function practiceLoad(state, lift, kind = 'opener', opts = null) {
+  const o = opts || { barWeight: state.profile.barWeight, plates: state.profile.plates, microplates: state.profile.microplates };
+  if (kind === 'primer') {
+    const est = easyMaxDetail(state, lift)?.value;
+    return est ? roundToLoadable((est * PRACTICE_KINDS.primer.pct) / 100, o) : null;
+  }
+  return attemptsFor(state, lift, { platform: false, test: true })?.opener ?? null;
+}
+
+/**
+ * What an opener-practice single says about the test day's opener.
+ *
+ * An opener is "a weight you could triple" (pp. 245-246). A single at a rated
+ * RPE implies a max, and that max implies a triple, so the single answers the
+ * one question the practice is for: is the planned opener still a weight you
+ * could triple? A single that came in heavier than called says to open lower.
+ * One that came in easy does not say to open higher — the opener is insurance,
+ * and an easy day is what the third is for. Advice only: like everything else
+ * about this day, it moves no number the app keeps.
+ */
+function practiceNotes(state, session) {
+  const notes = [];
+  const kind = session.practiceKind || 'opener';
+  const units = session.units || state.profile?.units;
+  const opts = { barWeight: state.profile.barWeight, plates: state.profile.plates, microplates: state.profile.microplates };
+  for (const entry of session.entries || []) {
+    const lift = PRACTICE_DAY.slots.find((x) => x.key === entry.slotKey)?.lift;
+    if (!lift) continue;
+    const sets = (entry.sets || []).filter((x) => x.done && !x.failed && x.load > 0 && x.reps >= 1 && x.rpe != null);
+    if (!sets.length) continue;
+    // The heaviest single; at the same weight, the one rated hardest.
+    const top = sets.reduce((a, b) => (b.load > a.load || (b.load === a.load && b.rpe > a.rpe) ? b : a));
+    const name = lift.charAt(0).toUpperCase() + lift.slice(1);
+    const said = `${fmtLoadBare(top.load)}${top.reps > 1 ? ` × ${top.reps}` : ''} at RPE ${fmtRPE(top.rpe)}`;
+
+    if (kind === 'primer') {
+      if (top.rpe > PRACTICE_KINDS.primer.rpeMax + 1) {
+        notes.push({
+          kind: 'practice', slotKey: entry.slotKey, title: `${name} primer ran heavy`,
+          text: `${said} is more than a primer is for. It is done now; keep the next one at RPE 5 or under, so it wakes the lift up without costing the test.`,
+        });
+      }
+      continue;
+    }
+
+    const planned = attemptsFor(state, lift, { platform: false, test: true })?.opener ?? null;
+    const implied = e1RM(top.load, top.reps, top.rpe);
+    const triple = implied > 0 ? roundToLoadable(loadFor(implied, 3, 10), opts) : null;
+    if (planned == null || triple == null) continue;
+    // Harder than the book's 7.5-8.5 at the opener, or a lighter single that
+    // already reads under it: either way the planned opener is not a triple.
+    const [, ceiling] = PRACTICE_KINDS.opener.rpeRange;
+    if (triple < planned && (top.rpe > ceiling || top.load < planned)) {
+      notes.push({
+        kind: 'practice', slotKey: entry.slotKey, title: `Open the ${lift} lighter`,
+        text: `${said} says a weight you could triple is about ${fmtLoadBare(triple)} ${units}, under the ${fmtLoadBare(planned)} a test day would open with. Open at ${fmtLoadBare(triple)} instead, and let the second come from how the opener moves.`,
+      });
+    } else if (top.rpe <= 7) {
+      notes.push({
+        kind: 'practice', slotKey: entry.slotKey, title: `${name} moved well`,
+        text: `${said}. Keep the opener at ${fmtLoadBare(planned)} anyway: an opener is insurance, and a good day is what the third attempt is for.`,
+      });
+    } else {
+      notes.push({
+        kind: 'practice', slotKey: entry.slotKey, title: `${name} opener looks right`,
+        text: `${said} is where opener practice should land. Open with ${fmtLoadBare(planned)} on test day.`,
+      });
+    }
+  }
+  return notes;
+}
+
 /* ---- the peaking cycle ------------------------------------------------ */
 
 /**
@@ -2780,6 +2933,7 @@ export function resolveDay(state, { cycle, week, day, phase, exercises = null } 
   phase = phase ?? cur.phase;
 
   if (phase === 'test') return resolveTestDay(state, { lifts: state.program?.testLifts });
+  if (phase === 'practice') return resolvePracticeDay(state, state.program?.practice || {});
   if (phase === 'postMeet') return resolvePostMeetDay(state, { cycle, week, day, phase });
 
   // The peaking cycle replaces two of its sixteen days outright and deloads
@@ -3446,6 +3600,7 @@ export function startSession(state, position) {
     week: resolved.week,
     day: resolved.day,
     phase: resolved.phase,
+    ...(resolved.practiceKind ? { practiceKind: resolved.practiceKind } : {}),
     entries: resolved.slots.map((s) => ({
       slotKey: s.slotKey,
       exerciseId: s.exerciseId,
@@ -3545,6 +3700,7 @@ export function discardSession(state, sessionId) {
   state.sessions.splice(i, 1);
   if (state.activeSessionId === sessionId) state.activeSessionId = null;
   if (ses.phase === 'test' && state.program) delete state.program.testLifts;
+  if (ses.phase === 'practice' && state.program) delete state.program.practice;
   return { discarded: { id: ses.id, phase: ses.phase, date: ses.date, logged } };
 }
 
@@ -3825,6 +3981,14 @@ export function completeSession(state, sessionId) {
   // the app will ever get about this lifter, so it writes the maxes.
   if (session.phase === 'test') {
     notes.push(...recordTestedMaxes(state, session));
+    return { state, notes };
+  }
+
+  // Practice singles sit outside the program too, and unlike a test they
+  // measure nothing: no max, no anchor, no stall. What they can do is say
+  // whether the opener the test day is planning still looks right.
+  if (session.phase === 'practice') {
+    notes.push(...practiceNotes(state, session));
     return { state, notes };
   }
 

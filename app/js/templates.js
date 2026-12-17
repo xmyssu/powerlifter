@@ -651,6 +651,57 @@ export const TEST_DAY = {
   ],
 };
 
+/**
+ * Practice singles: a heavy single or a primer taken outside the program, that
+ * is not a test.
+ *
+ * The book puts both before every max it asks for — opener practice a week out
+ * ("work up to your proposed openers… singles at a 7.5–8.5 RPE", p. 141; "87.5–
+ * 92.5% of your current 1RM", p. 248) and a primer a day or two out ("a 4–5 RPE
+ * single… and do nothing else", pp. 140-141) — and both are inside a peaking
+ * block. A lifter testing off an ordinary deload has no such block to take them
+ * in, and the only day the app had outside the program was the test day, which
+ * writes whatever it is given into the maxes: a 147.5 practice single logged
+ * there would have become the tested squat max.
+ *
+ * So this day measures nothing. Its slots belong to no program, so no estimate
+ * reads them; it is submaximal work by definition (`isSubmaximalWork`), so no
+ * record board counts them; and `completeSession` folds nothing back. The one
+ * thing it keeps is a miss: a single that did not go up is evidence about that
+ * weight whatever day it was taken on (`missedAttempts`).
+ */
+export const PRACTICE_DAY = {
+  n: 0,
+  role: 'practice',
+  practice: true,
+  label: 'Practice',
+  title: 'Practice singles',
+  slots: [
+    { key: 'practice_squat',    slotType: 'squat',    lift: 'squat',    role: 'main', sets: 1, fixedReps: 1, inc: 'lower' },
+    { key: 'practice_bench',    slotType: 'bench',    lift: 'bench',    role: 'main', sets: 1, fixedReps: 1, inc: 'other' },
+    { key: 'practice_deadlift', slotType: 'deadlift', lift: 'deadlift', role: 'main', sets: 1, fixedReps: 1, inc: 'lower' },
+  ],
+};
+
+/** The two kinds of practice single the book prescribes before a max. */
+export const PRACTICE_KINDS = {
+  opener: {
+    label: 'Opener practice',
+    rpeRange: [7.5, 8.5],
+    short: 'A single at your test-day opener, RPE 7.5-8.5',
+    why: 'Work up to the opener you will take on test day and stop there: one single that should feel like RPE 7.5-8.5. It keeps a heavy bar familiar without costing the test anything. The book does this about a week out (pp. 141, 248).',
+    source: 'Helms — Muscle & Strength Pyramid: Training 2e, pp. 141, 248',
+  },
+  primer: {
+    label: 'Primer',
+    pct: 77.5,
+    rpeMax: 5,
+    short: 'One light single, RPE 5 at most',
+    why: 'One light single at RPE 5 or under, a day or two before a test, and nothing else. It is there to wake the movement up, not to measure anything (pp. 140-141, 268).',
+    source: 'Helms — Muscle & Strength Pyramid: Training 2e, pp. 140-141, 268',
+  },
+};
+
 /** Attempt selection, pp. 245-246 — the same basis the peaking plan uses. */
 export const ATTEMPTS = {
   opener: { reps: 3, rpe: 10, label: 'Opener',  note: 'A weight you could triple. Insurance, not a test.' },

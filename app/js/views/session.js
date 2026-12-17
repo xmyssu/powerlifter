@@ -102,7 +102,7 @@ function view(ctx) {
     <div class="row-between" style="margin-bottom:14px">
       <button class="btn btn--bare" data-home aria-label="Back">${raw(icon('back'))}</button>
       <div class="center grow">
-        <div class="eyebrow">${esc(resolved.isMeet ? 'Meet day' : resolved.isTest ? 'Test day' : resolved.isPeak ? resolved.label : resolved.isDeload ? 'Deload' : resolved.isPainWeek ? 'High-rep week'
+        <div class="eyebrow">${esc(resolved.isMeet ? 'Meet day' : resolved.isTest ? 'Test day' : resolved.isPractice ? resolved.label : resolved.isPeak ? resolved.label : resolved.isDeload ? 'Deload' : resolved.isPainWeek ? 'High-rep week'
           : resolved.isPostMeet ? `Post-meet week · Day ${ses.day}`
           : resolved.isIntro ? `Cycle ${ses.cycle} · Intro week · Day ${ses.day}`
           : `Cycle ${ses.cycle} · Week ${ses.week} · Day ${ses.day}`)}</div>
@@ -221,7 +221,9 @@ function exerciseCard(entry, resolved, i, st, ses, goals = []) {
   const units = st.profile.units;
   const nextIdx = entry.sets.findIndex((s) => !s.done);
   const attemptMode = !!(resolved.isTest || resolved.isMeet);
-  const rate = isOpen && !attemptMode ? rateCard(entry, slot, st, nextIdx) : null;
+  // Practice singles are rated by the summary against the test's opener, not
+  // set by set against a prescription they do not have.
+  const rate = isOpen && !attemptMode && !resolved.isPractice ? rateCard(entry, slot, st, nextIdx) : null;
   if (rate) liveCards.set(entry.slotKey, rate);
 
   const a = slot?.attempts;
@@ -428,6 +430,7 @@ function logLabel(h, since) {
   if (h.phase === 'meetWeek') return 'Meet wk';
   if (h.phase === 'postMeet') return 'Post-meet';
   if (h.phase === 'test') return 'Test';
+  if (h.phase === 'practice') return 'Practice';
   if (since && h.date < since) return 'Earlier';
   return `C${h.cycle} wk ${h.week}`;
 }
@@ -1180,7 +1183,7 @@ function afterSet(ctx, slotKey, si, rpe, restFor, { resolved = null, slot = null
   // — three identical toasts for three identical triples is nagging, and the
   // first one has already made the point. Toasts are set as text, not markup,
   // so nothing in them needs escaping.
-  const attempts = !resolved || resolved.isTest || resolved.isMeet;
+  const attempts = !resolved || resolved.isTest || resolved.isMeet || resolved.isPractice;
   const calibration = attempts ? null : calibrationNote(st, ses, slot, entry.sets[si], rpe);
   const shownKey = `${ses.id}:${slotKey}`;
   if (calibration && !calibrationShown.has(shownKey)) {
@@ -1470,7 +1473,8 @@ function showSummary(ctx, sessionId, notes) {
   const avgRPE = sets.filter((s) => s.rpe != null);
   const dur = ses.startedAt && ses.endedAt ? (new Date(ses.endedAt) - new Date(ses.startedAt)) / 1000 : null;
 
-  const prs = ses.entries.map((e) => {
+  // Practice singles measure nothing, so they cannot set a record either.
+  const prs = ses.phase === 'practice' ? [] : ses.entries.map((e) => {
     const best = e.sets.filter((s) => s.done && !s.failed)
       .map((s) => e1RM(convertLoad(s.load, from, units), s.reps, s.rpe ?? e.targetRPE ?? 8) || 0);
     const hist = slotHistory(st, e.slotKey).filter((h) => h.sessionId !== ses.id);
@@ -1504,8 +1508,8 @@ function showSummary(ctx, sessionId, notes) {
         <div class="insight__b">${prs.map((p) => `${esc(p.name)} +${fmtLoadBare(p.gain)} ${esc(units)}`).join(' · ')}</div></div>
       </div>` : ''}
 
-      ${notes.map((n) => `<div class="insight insight--${n.kind === 'tested' ? 'good' : n.kind === 'deloadHard' || n.kind === 'shortfall' ? 'info' : 'warn'}">
-        <div class="insight__icon">${icon(n.kind === 'tested' ? 'trophy' : n.kind === 'deloadHard' ? 'rest' : n.kind === 'shortfall' ? 'info' : 'warn')}</div>
+      ${notes.map((n) => `<div class="insight insight--${n.kind === 'tested' ? 'good' : n.kind === 'deloadHard' || n.kind === 'shortfall' || n.kind === 'practice' ? 'info' : 'warn'}">
+        <div class="insight__icon">${icon(n.kind === 'tested' ? 'trophy' : n.kind === 'deloadHard' ? 'rest' : n.kind === 'shortfall' || n.kind === 'practice' ? 'info' : 'warn')}</div>
         <div><div class="insight__t">${esc(n.title || 'Worth knowing')}</div><div class="insight__b">${esc(n.text)}</div></div>
       </div>`).join('')}
 
