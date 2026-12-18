@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-18T07:18:20.846Z",
+ "generatedAt": "2026-12-18T19:24:54.812Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 85,
-  "sets": 737,
+  "sessions": 86,
+  "sets": 739,
   "missed": 3,
-  "reps": 4046,
-  "tonnage": 283208,
+  "reps": 4048,
+  "tonnage": 283458,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-14"
+  "lastDate": "2026-12-18"
  },
  "lifts": [
   {
@@ -999,29 +999,29 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-14",
-  "label": "Deload · Day 6 · Primer",
-  "cycle": 1,
-  "week": 4,
-  "day": 6,
-  "phase": "deload",
-  "sets": 4,
-  "reps": 4,
-  "tonnage": 405,
-  "avgRPE": 4.5,
+  "date": "2026-12-18",
+  "label": "Practice · Opener singles",
+  "cycle": 2,
+  "week": 1,
+  "day": 0,
+  "phase": "practice",
+  "sets": 2,
+  "reps": 2,
+  "tonnage": 250,
+  "avgRPE": 8,
   "avgTargetRPE": null,
-  "minutes": null,
+  "minutes": 259,
   "unit": "kg",
   "lifts": [
    {
     "exercise": "Low-Bar Back Squat",
-    "detail": "120×1@4, 120×1@4",
-    "topKg": 120
+    "detail": "150×1@8",
+    "topKg": 150
    },
    {
     "exercise": "Bench Press",
-    "detail": "82.5×1@5, 82.5×1@5",
-    "topKg": 82.5
+    "detail": "100×1@8",
+    "topKg": 100
    }
   ],
   "prs": []
@@ -2216,6 +2216,20 @@
    "avgRPE": 4.5,
    "avgTargetRPE": null,
    "minutes": null
+  },
+  {
+   "date": "2026-12-18",
+   "label": "Practice · Opener singles",
+   "cycle": 2,
+   "week": 1,
+   "day": 0,
+   "phase": "practice",
+   "sets": 2,
+   "reps": 2,
+   "tonnage": 250,
+   "avgRPE": 8,
+   "avgTargetRPE": null,
+   "minutes": 259
   }
  ],
  "bodyweight": [
