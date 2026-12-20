@@ -1,30 +1,30 @@
 {
  "v": 1,
- "generatedAt": "2026-12-20T11:35:04.740Z",
+ "generatedAt": "2026-12-20T12:51:10.934Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 86,
-  "sets": 739,
-  "missed": 3,
-  "reps": 4048,
-  "tonnage": 283458,
+  "sessions": 87,
+  "sets": 741,
+  "missed": 4,
+  "reps": 4050,
+  "tonnage": 283768,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-18"
+  "lastDate": "2026-12-20"
  },
  "lifts": [
   {
    "lift": "squat",
    "label": "Squat",
-   "e1rm": 162.2,
-   "e1rmDate": "2026-11-28",
-   "tested": 160,
-   "testedDate": "2026-10-16",
+   "e1rm": 167.5,
+   "e1rmDate": "2026-12-20",
+   "tested": 167.5,
+   "testedDate": "2026-12-20",
    "maxSource": "tested",
-   "change28": 2.2,
+   "change28": 7.5,
    "trend": [
     {
      "date": "2026-08-07",
@@ -284,6 +284,13 @@
      "deload": true,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-12-20",
+     "value": 167.5,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -918,11 +925,11 @@
   },
   {
    "exercise": "Low-Bar Back Squat",
-   "e1rm": 162.2,
-   "date": "2026-11-28",
-   "load": 140,
-   "reps": 3,
-   "rpe": 8
+   "e1rm": 167.5,
+   "date": "2026-12-20",
+   "load": 160,
+   "reps": 1,
+   "rpe": 9
   },
   {
    "exercise": "High-Bar Back Squat",
@@ -999,32 +1006,33 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-18",
-  "label": "Practice · Opener singles",
+  "date": "2026-12-20",
+  "label": "Test day",
   "cycle": 2,
   "week": 1,
   "day": 0,
-  "phase": "practice",
-  "sets": 2,
+  "phase": "test",
+  "sets": 3,
   "reps": 2,
-  "tonnage": 250,
-  "avgRPE": 8,
+  "tonnage": 310,
+  "avgRPE": 8.8,
   "avgTargetRPE": null,
-  "minutes": 259,
+  "minutes": 76,
   "unit": "kg",
   "lifts": [
    {
     "exercise": "Low-Bar Back Squat",
-    "detail": "150×1@8",
-    "topKg": 150
-   },
-   {
-    "exercise": "Bench Press",
-    "detail": "100×1@8",
-    "topKg": 100
+    "detail": "150×1@8.5, 160×1@9, 170×0",
+    "topKg": 170
    }
   ],
-  "prs": []
+  "prs": [
+   {
+    "exercise": "Low-Bar Back Squat",
+    "gain": 7.539,
+    "e1rm": 167.539
+   }
+  ]
  },
  "sessions": [
   {
@@ -2230,6 +2238,20 @@
    "avgRPE": 8,
    "avgTargetRPE": null,
    "minutes": 259
+  },
+  {
+   "date": "2026-12-20",
+   "label": "Test day",
+   "cycle": 2,
+   "week": 1,
+   "day": 0,
+   "phase": "test",
+   "sets": 3,
+   "reps": 2,
+   "tonnage": 310,
+   "avgRPE": 8.8,
+   "avgTargetRPE": null,
+   "minutes": 76
   }
  ],
  "bodyweight": [
