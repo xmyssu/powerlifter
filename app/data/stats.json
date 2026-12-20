@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generatedAt": "2026-12-20T12:51:10.934Z",
+ "generatedAt": "2026-12-20T12:57:29.105Z",
  "athlete": {
   "firstName": null
  },
@@ -19,12 +19,12 @@
   {
    "lift": "squat",
    "label": "Squat",
-   "e1rm": 167.5,
+   "e1rm": 160,
    "e1rmDate": "2026-12-20",
    "tested": 167.5,
    "testedDate": "2026-12-20",
    "maxSource": "tested",
-   "change28": 7.5,
+   "change28": 2.2,
    "trend": [
     {
      "date": "2026-08-07",
@@ -287,7 +287,7 @@
     },
     {
      "date": "2026-12-20",
-     "value": 167.5,
+     "value": 160,
      "deload": false,
      "soft": false,
      "submax": false
@@ -925,11 +925,11 @@
   },
   {
    "exercise": "Low-Bar Back Squat",
-   "e1rm": 167.5,
-   "date": "2026-12-20",
-   "load": 160,
-   "reps": 1,
-   "rpe": 9
+   "e1rm": 162.2,
+   "date": "2026-11-28",
+   "load": 140,
+   "reps": 3,
+   "rpe": 8
   },
   {
    "exercise": "High-Bar Back Squat",
@@ -1015,24 +1015,18 @@
   "sets": 3,
   "reps": 2,
   "tonnage": 310,
-  "avgRPE": 8.8,
+  "avgRPE": 9.3,
   "avgTargetRPE": null,
   "minutes": 76,
   "unit": "kg",
   "lifts": [
    {
     "exercise": "Low-Bar Back Squat",
-    "detail": "150×1@8.5, 160×1@9, 170×0",
+    "detail": "150×1@8.5, 160×1@10, 170×0",
     "topKg": 170
    }
   ],
-  "prs": [
-   {
-    "exercise": "Low-Bar Back Squat",
-    "gain": 7.539,
-    "e1rm": 167.539
-   }
-  ]
+  "prs": []
  },
  "sessions": [
   {
@@ -2249,7 +2243,7 @@
    "sets": 3,
    "reps": 2,
    "tonnage": 310,
-   "avgRPE": 8.8,
+   "avgRPE": 9.3,
    "avgTargetRPE": null,
    "minutes": 76
   }
