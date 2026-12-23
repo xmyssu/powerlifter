@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generatedAt": "2026-12-23T07:38:16.408Z",
+ "generatedAt": "2026-12-23T11:28:11.025Z",
  "athlete": {
   "firstName": null
  },
@@ -21,9 +21,9 @@
    "label": "Squat",
    "e1rm": 160,
    "e1rmDate": "2026-12-20",
-   "tested": 167.5,
-   "testedDate": "2026-12-20",
-   "maxSource": "tested",
+   "tested": 160,
+   "testedDate": "2026-12-23",
+   "maxSource": "entered",
    "change28": 2.2,
    "trend": [
     {
