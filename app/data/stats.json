@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-23T11:28:11.025Z",
+ "generatedAt": "2026-12-23T13:19:57.557Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 87,
-  "sets": 741,
-  "missed": 4,
-  "reps": 4050,
-  "tonnage": 283768,
+  "sessions": 88,
+  "sets": 743,
+  "missed": 5,
+  "reps": 4052,
+  "tonnage": 284118,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-20"
+  "lastDate": "2026-12-23"
  },
  "lifts": [
   {
@@ -680,10 +680,10 @@
   {
    "lift": "deadlift",
    "label": "Deadlift",
-   "e1rm": 185,
-   "e1rmDate": "2026-12-06",
-   "tested": 180,
-   "testedDate": "2026-10-16",
+   "e1rm": 184,
+   "e1rmDate": "2026-12-23",
+   "tested": 182.5,
+   "testedDate": "2026-12-23",
    "maxSource": "tested",
    "change28": 0,
    "trend": [
@@ -910,6 +910,13 @@
      "deload": true,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-23",
+     "value": 184,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   }
@@ -1006,7 +1013,7 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-20",
+  "date": "2026-12-23",
   "label": "Test day",
   "cycle": 2,
   "week": 1,
@@ -1014,19 +1021,25 @@
   "phase": "test",
   "sets": 3,
   "reps": 2,
-  "tonnage": 310,
-  "avgRPE": 9.3,
+  "tonnage": 350,
+  "avgRPE": 9,
   "avgTargetRPE": null,
-  "minutes": 76,
+  "minutes": 108,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Low-Bar Back Squat",
-    "detail": "150×1@8.5, 160×1@10, 170×0",
-    "topKg": 170
+    "exercise": "Deadlift",
+    "detail": "170×1@8.5, 180×1@9.5, 185×0",
+    "topKg": 185
    }
   ],
-  "prs": []
+  "prs": [
+   {
+    "exercise": "Deadlift",
+    "gain": 3.005,
+    "e1rm": 184.049
+   }
+  ]
  },
  "sessions": [
   {
@@ -2246,6 +2259,20 @@
    "avgRPE": 9.3,
    "avgTargetRPE": null,
    "minutes": 76
+  },
+  {
+   "date": "2026-12-23",
+   "label": "Test day",
+   "cycle": 2,
+   "week": 1,
+   "day": 0,
+   "phase": "test",
+   "sets": 3,
+   "reps": 2,
+   "tonnage": 350,
+   "avgRPE": 9,
+   "avgTargetRPE": null,
+   "minutes": 108
   }
  ],
  "bodyweight": [
