@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-24T10:10:28.643Z",
+ "generatedAt": "2026-12-25T16:39:32.514Z",
  "athlete": {
   "firstName": null
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 88,
-  "sets": 743,
-  "missed": 5,
-  "reps": 4052,
-  "tonnage": 284118,
+  "sessions": 89,
+  "sets": 745,
+  "missed": 6,
+  "reps": 4054,
+  "tonnage": 284323,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-23"
+  "lastDate": "2026-12-25"
  },
  "lifts": [
   {
@@ -297,12 +297,12 @@
   {
    "lift": "bench",
    "label": "Bench press",
-   "e1rm": 108.1,
-   "e1rmDate": "2026-12-01",
-   "tested": 100,
-   "testedDate": "2026-10-17",
-   "maxSource": "entered",
-   "change28": 2.2,
+   "e1rm": 109.9,
+   "e1rmDate": "2026-12-25",
+   "tested": 107.5,
+   "testedDate": "2026-12-25",
+   "maxSource": "tested",
+   "change28": 4,
    "trend": [
     {
      "date": "2026-08-05",
@@ -674,6 +674,13 @@
      "deload": true,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2026-12-25",
+     "value": 109.9,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -955,20 +962,20 @@
    "rpe": 6
   },
   {
+   "exercise": "Bench Press",
+   "e1rm": 109.9,
+   "date": "2026-12-25",
+   "load": 105,
+   "reps": 1,
+   "rpe": 9
+  },
+  {
    "exercise": "Pause Squat",
    "e1rm": 108.3,
    "date": "2026-10-20",
    "load": 80,
    "reps": 5,
    "rpe": 5
-  },
-  {
-   "exercise": "Bench Press",
-   "e1rm": 108.1,
-   "date": "2026-12-01",
-   "load": 85,
-   "reps": 5,
-   "rpe": 7
   },
   {
    "exercise": "Pendlay Row",
@@ -1013,7 +1020,7 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-23",
+  "date": "2026-12-25",
   "label": "Test day",
   "cycle": 2,
   "week": 1,
@@ -1021,23 +1028,23 @@
   "phase": "test",
   "sets": 3,
   "reps": 2,
-  "tonnage": 350,
-  "avgRPE": 9,
+  "tonnage": 205,
+  "avgRPE": 8.8,
   "avgTargetRPE": null,
-  "minutes": 108,
+  "minutes": 36,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Deadlift",
-    "detail": "170×1@8.5, 180×1@9.5, 185×0",
-    "topKg": 185
+    "exercise": "Bench Press",
+    "detail": "100×1@8.5, 105×1@9, 110×0",
+    "topKg": 110
    }
   ],
   "prs": [
    {
-    "exercise": "Deadlift",
-    "gain": 3.005,
-    "e1rm": 184.049
+    "exercise": "Bench Press",
+    "gain": 5.236,
+    "e1rm": 109.948
    }
   ]
  },
@@ -2273,6 +2280,20 @@
    "avgRPE": 9,
    "avgTargetRPE": null,
    "minutes": 108
+  },
+  {
+   "date": "2026-12-25",
+   "label": "Test day",
+   "cycle": 2,
+   "week": 1,
+   "day": 0,
+   "phase": "test",
+   "sets": 3,
+   "reps": 2,
+   "tonnage": 205,
+   "avgRPE": 8.8,
+   "avgTargetRPE": null,
+   "minutes": 36
   }
  ],
  "bodyweight": [
