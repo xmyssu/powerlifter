@@ -1,6 +1,6 @@
 {
  "v": 1,
- "generatedAt": "2026-12-26T10:36:48.069Z",
+ "generatedAt": "2026-12-27T08:08:15.786Z",
  "athlete": {
   "firstName": null
  },
@@ -24,7 +24,7 @@
    "tested": 160,
    "testedDate": "2026-12-23",
    "maxSource": "entered",
-   "change28": 2.2,
+   "change28": -2.2,
    "trend": [
     {
      "date": "2026-08-07",
@@ -2332,6 +2332,10 @@
   {
    "date": "2026-12-26",
    "kg": 100.9
+  },
+  {
+   "date": "2026-12-27",
+   "kg": 100.7
   }
  ]
 }
