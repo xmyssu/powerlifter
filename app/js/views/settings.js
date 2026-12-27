@@ -6,7 +6,7 @@ import { html, raw, esc, icon, $, $$, sheet, toast, confirmSheet, fmtDate, resto
 import { PLATE_PRESETS, fmtLoadBare, plateLabel, minIncrement, isLadder, e1RM, normalizeRPE, parseNum } from '../rpe.js';
 import { templateOf, switchProgram, volumeAudit, convertUnits, workingMaxDetail, maxDraftFor, applyMaxUpdate,
          slotFor, tradeOptions } from '../program.js';
-import { EMPHASIS, TEMPLATES, INTERMEDIATE_PL, INTERMEDIATE_PL_3DAY, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION } from '../templates.js';
+import { EMPHASIS, TEMPLATES, INTERMEDIATE_PL, INTERMEDIATE_PL_3DAY, CUT_4DAY, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION } from '../templates.js';
 import { optionsForSlot, SLOT_INFO, byId } from '../exercises.js';
 import { todayISO } from '../store.js';
 import * as sync from '../sync.js';
@@ -530,7 +530,7 @@ function openEmphasis(ctx) {
 function openSwitch(ctx) {
   const st = ctx.state;
   const cur = st.program.templateId;
-  const choices = [INTERMEDIATE_PL, INTERMEDIATE_PL_3DAY, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION];
+  const choices = [INTERMEDIATE_PL, INTERMEDIATE_PL_3DAY, CUT_4DAY, ADVANCED_ACCUMULATION, ADVANCED_INTENSIFICATION];
 
   sheet({
     title: 'Switch program',

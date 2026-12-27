@@ -657,7 +657,9 @@ export const EXERCISES = [
       "middle delts"
     ],
     "secondary": [],
-    "slots": [],
+    "slots": [
+      "lateralRaise"
+    ],
     "freeWeight": true,
     "notes": "Importance not disputed and it appears in the sample hypertrophy programs, BUT middle delts contribute significantly to most pushes and pulls — most notably horizontal pulling and vertical pushing — so 'they get hit all the time. You only need to spend time isolating them if you are advanced, and they are a clear weak point' (p. 85). Upper isolation: 8-20 reps @ RPE 7-10 (p. 209). Safe failure vehicle (p. 68). Programmed 3 sets of 12-15 reps in the advanced bodybuilding program.",
     "fixes": []
@@ -1760,6 +1762,7 @@ export const SLOT_DEFAULTS = {
   singleLeg: 'bulgarian-split-squat',
   calf: 'standing-calf-raise',
   biceps: 'bicep-curl',
+  lateralRaise: 'lateral-raise',
 };
 
 /**
@@ -1798,4 +1801,5 @@ export const SLOT_INFO = {
   singleLeg:       { label: 'Single-leg squat',    rule: 'Prefer free-weight, bodyweight or band-assisted so you keep the coordination and balance benefit.' },
   calf:            { label: 'Calf raise',          rule: 'Standing versions must be straight-legged.' },
   biceps:          { label: 'Biceps',              rule: 'Any pain-free full-ROM curl.' },
+  lateralRaise:    { label: 'Lateral raise',       rule: 'Side delts. Light and controlled; no swinging.' },
 };

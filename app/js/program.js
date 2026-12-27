@@ -49,7 +49,7 @@ export function buildProgram({
   const resolvedChoices = {};
   for (const day of tpl.days) {
     for (const slot of day.slots) {
-      resolvedChoices[slot.key] = choices[slot.key] || SLOT_DEFAULTS[slot.slotType] || null;
+      resolvedChoices[slot.key] = choices[slot.key] || slot.pick || SLOT_DEFAULTS[slot.slotType] || null;
     }
   }
 
@@ -761,7 +761,7 @@ function pickComparable(hist, reps, preferReps = true) {
  * technique squat match the four-day's technique day.
  */
 function slotKind(day, slot) {
-  return `${slot.slotType}|${isSubmaximalWork(day, slot) ? 'easy' : day?.role || ''}`;
+  return `${slot.slotType}|${isSubmaximalWork(day, slot) ? 'easy' : slot.backoff ? 'backoff' : day?.role || ''}`;
 }
 
 /**
@@ -2126,7 +2126,7 @@ export function daysUntil(iso, from = todayISO()) {
 /** Only the intermediate wave has a peaking cycle written for it. */
 function peakable(program) {
   const tpl = TEMPLATES[program?.templateId];
-  return !!tpl && tpl.trainingAge === 'intermediate' && tpl.model !== 'block';
+  return !!tpl && tpl.trainingAge === 'intermediate' && tpl.model !== 'block' && tpl.goal !== 'cut';
 }
 
 /**
@@ -2870,6 +2870,8 @@ function carriedChoices(old, templateId) {
   for (const d of tpl?.days || []) {
     for (const s of d.slots) {
       if (picked[s.key]) { out[s.key] = picked[s.key]; continue; }
+      // A slot that names its own exercise starts on it, not on the old program's.
+      if (s.pick) continue;
       const same = oldSlots.filter((x) => x.s.slotType === s.slotType);
       const match = same.find((x) => x.role === d.role) || same[0];
       if (match) out[s.key] = picked[match.s.key];
@@ -4082,7 +4084,7 @@ const LIFT_NAMES = { squat: 'squat', bench: 'bench', deadlift: 'deadlift' };
  * deload.
  */
 export function canStall(day, slot) {
-  return isCompetitionSlot(slot) && !slot.technique && day?.role !== 'technique' && !isSubmaximalWork(day, slot);
+  return isCompetitionSlot(slot) && !slot.technique && !slot.backoff && day?.role !== 'technique' && !isSubmaximalWork(day, slot);
 }
 
 /** The lifts with a slot marked stalled this cycle, in the current program. */
@@ -4569,7 +4571,8 @@ export function startNextCycle(state, { intoPeak = false } = {}) {
 export function graduationCheck(state) {
   const program = state.program;
   const tpl = templateOf(program);
-  if (tpl.trainingAge !== 'intermediate') return { ready: false };
+  // Stalling on a cut says you are eating less, not that you have outgrown the program.
+  if (tpl.trainingAge !== 'intermediate' || tpl.goal === 'cut') return { ready: false };
 
   // The competition lifts on the strength days: the only slots that can stall.
   const strengthMains = [];
@@ -4711,7 +4714,7 @@ export function volumeAudit(state) {
   }
   return {
     cats, main, accessory, total, excluded,
-    target: { sets: [13, 15], note: 'Intermediate: 13-15 sets per muscle group or movement pattern per week (p. 208).' },
+    target: tpl.volumeTarget || { sets: [13, 15], note: 'Intermediate: 13-15 sets per muscle group or movement pattern per week (p. 208).' },
   };
 }
 

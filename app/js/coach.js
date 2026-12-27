@@ -1461,6 +1461,9 @@ export function trainingAgeReport(state) {
   if (!isIntermediate) {
     verdict = tpl.trainingAge;
     why = `You are running an ${tpl.trainingAge} template, so the intermediate graduation test does not apply.`;
+  } else if (tpl.goal === 'cut') {
+    verdict = 'intermediate';
+    why = 'You are on a cut, so the test for moving up is paused. Holding your loads while you lose weight is the goal.';
   } else if (grad.ready) {
     verdict = 'graduate';
     why = grad.text;

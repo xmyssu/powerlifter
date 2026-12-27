@@ -4699,7 +4699,7 @@ hr('35. A block switch keeps the estimate');
       const jobs = [];
       for (const d of tpl.days) for (const sl of d.slots) {
         if (sl.lift !== lift || sl.exercise || isSubmaximalSlot(probe, sl.key)) continue;
-        jobs.push(`${sl.slotType}|${d.role}`);
+        jobs.push(`${sl.slotType}|${sl.backoff ? 'backoff' : d.role}`);
       }
       eq(new Set(jobs).size, jobs.length, `${tpl.id}: one measuring slot per job on the ${lift}`);
     }
@@ -5079,6 +5079,27 @@ hr('37. Practice singles do not count as a test');
   st = store.getState();
   eq(st.program.practice, undefined, 'discarding a practice session clears it');
   eq(st.sessions.length, 0, 'and leaves nothing behind');
+}
+
+hr('The cut template');
+{
+  const { CUT_4DAY } = await import('./templates.js');
+  store.update((s) => {
+    s.sessions = [];
+    s.program = buildProgram({ templateId: ADVANCED_INTENSIFICATION.id, startDate: '2026-11-17',
+      choices: { i1_sqvar: 'pause-squat', i5_dead: 'sumo-deadlift', i4_dead: 'sumo-deadlift', i2_verpush: 'dips' } });
+    switchProgram(s, CUT_4DAY.id);
+  });
+  const p = store.getState().program;
+  eq(p.templateId, CUT_4DAY.id, 'switches to the cut');
+  eq(p.choices.c3_dead, 'sumo-deadlift', 'a sumo puller keeps sumo');
+  eq(p.choices.c3_dead_bo, 'sumo-deadlift', 'on the back-off too');
+  eq(p.choices.c2_ohp, 'dumbbell-overhead-press', 'a slot that names its exercise starts on it');
+  eq(p.choices.c4_dips, 'dips', 'and dips stay on the other upper day');
+  eq(p.choices.c3_sqvar, 'back-squat-high-bar', 'high-bar on the deadlift day');
+  eq(loadingWeeks(p), 3, 'three loading weeks');
+  eq(graduationCheck(store.getState()).ready, false, 'never tells you to move up mid-cut');
+  for (const d of CUT_4DAY.days) for (const s of d.slots) ok(!!p.choices[s.key], `${s.key} has an exercise`);
 }
 
 /* ======================================================================

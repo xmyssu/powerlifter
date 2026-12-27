@@ -192,6 +192,94 @@ export const INTERMEDIATE_PL_3DAY = {
   ],
 };
 
+/* ==========================================================================
+   CUT — 4 days/week, upper/lower
+   --------------------------------------------------------------------------
+   NOT a printed template. Bodybuilding-style training for a long, gentle cut:
+   one heavy set per competition lift to hold strength, back-off sets, then
+   higher-rep accessory work. Weekly volume sits around the book's advice for a
+   long cut (10-12 sets, p. 219) and isolation work uses its 8-20 rep range.
+
+   Slot fields only this template uses
+     pick      the exercise the slot starts with, ahead of the slot type's default
+     backoff   lighter sets after the heavy one: never a stall, and read apart
+               from the heavy set when a load is worked out
+   ========================================================================== */
+
+const cutSlot = (key, slotType, role, sets, repRange, repStep, rpe, extra = {}) =>
+  ({ key, slotType, lift: null, role, sets, repRange, repStep, pctBand: null, rpe, inc: 'other', ...extra });
+const cutTop = (key, lift) => cutSlot(key, lift, 'main', 1, [4, 6], 1, 8,
+  { lift, pctBand: [80, 85], inc: lift === 'bench' ? 'other' : 'lower' });
+const cutBackoff = (key, lift, sets) => cutSlot(key, lift, 'main', sets, [6, 8], 1, 7,
+  { lift, pctBand: [70, 75], inc: lift === 'bench' ? 'other' : 'lower', backoff: true });
+
+export const CUT_4DAY = {
+  id: 'cut-4day',
+  name: 'Cut, 4 days',
+  source: 'Upper/lower split for a cut. Not a printed template.',
+  adapted: true,
+  goal: 'cut',
+  trainingAge: 'intermediate',
+  daysPerWeek: 4,
+  cycleWeeks: 3,
+  model: 'wave',
+  loadMode: 'firstSetRPE',
+  allowDeloadWeek: true,
+  volumeTarget: { sets: [10, 15], note: 'On a long cut, about 10-15 sets per movement pattern per week. Holding your loads is the goal.' },
+  character: 'Upper/lower for losing fat: one heavy set per big lift to keep your strength, then higher-rep work for size. No meet peaking.',
+  scheduleNote: 'Lower, upper, rest, lower, upper works well. Put the easy cardio after lifting or on rest days.',
+  days: [
+    {
+      n: 1, role: 'strength', label: 'Lower 1', title: 'Squat, then legs',
+      why: 'One heavy set tells your body to keep its strength. The rest is there for muscle. On a cut, holding your loads is a win.',
+      slots: [
+        cutTop('c1_squat', 'squat'),
+        cutBackoff('c1_squat_bo', 'squat', 2),
+        cutSlot('c1_rdl', 'deadliftVariant', 'variation', 3, [8, 10], 1, 8, { pick: 'romanian-deadlift', inc: 'lower' }),
+        cutSlot('c1_legpress', 'legPress', 'accessory', 3, [10, 14], 2, 8, { pick: 'leg-press', inc: 'lower' }),
+        cutSlot('c1_legcurl', 'legCurl', 'isolation', 3, [10, 14], 2, 8, { excludeFromTotals: true }),
+        cutSlot('c1_calf', 'calf', 'isolation', 3, [10, 14], 2, 8, { excludeFromTotals: true }),
+      ],
+    },
+    {
+      n: 2, role: 'strength', label: 'Upper 1', title: 'Bench, then back and shoulders',
+      why: 'One heavy bench set, lighter back-offs, then rows and shoulders. Push the small lifts closer to failure than the big ones.',
+      slots: [
+        cutTop('c2_bench', 'bench'),
+        cutBackoff('c2_bench_bo', 'bench', 2),
+        cutSlot('c2_row', 'horizontalPull', 'accessory', 3, [6, 10], 2, 8, { pick: 'barbell-row' }),
+        cutSlot('c2_ohp', 'verticalPush', 'accessory', 3, [8, 12], 2, 8, { pick: 'dumbbell-overhead-press' }),
+        cutSlot('c2_lateral', 'lateralRaise', 'isolation', 3, [12, 20], 4, 9, { excludeFromTotals: true }),
+        cutSlot('c2_triceps', 'triceps', 'isolation', 3, [10, 14], 2, 9),
+      ],
+    },
+    {
+      n: 3, role: 'strength', label: 'Lower 2', title: 'Deadlift, then legs and abs',
+      why: 'The deadlift costs the most to recover from, so it gets one heavy set and one back-off. Stop there and move on.',
+      slots: [
+        cutTop('c3_dead', 'deadlift'),
+        cutBackoff('c3_dead_bo', 'deadlift', 1),
+        cutSlot('c3_sqvar', 'squatVariant', 'variation', 3, [8, 10], 1, 8, { pick: 'back-squat-high-bar', inc: 'lower' }),
+        cutSlot('c3_legcurl', 'legCurl', 'isolation', 3, [10, 14], 2, 8, { excludeFromTotals: true }),
+        cutSlot('c3_calf', 'calf', 'isolation', 3, [10, 14], 2, 8, { excludeFromTotals: true }),
+        cutSlot('c3_ab', 'weightedAb', 'isolation', 3, [10, 14], 2, 8, { excludeFromTotals: true }),
+      ],
+    },
+    {
+      n: 4, role: 'volume', label: 'Upper 2', title: 'Higher-rep upper body',
+      why: 'No heavy set today. Controlled reps, full range, and chase the pump.',
+      slots: [
+        cutSlot('c4_bevar', 'benchVariant', 'variation', 3, [8, 10], 1, 8, { pick: 'close-grip-bench-press' }),
+        cutSlot('c4_pulldown', 'verticalPull', 'accessory', 3, [8, 12], 2, 8, { pick: 'lat-pulldown' }),
+        cutSlot('c4_row', 'horizontalPull2', 'accessory', 3, [8, 12], 2, 8, { pick: 'chest-supported-row' }),
+        cutSlot('c4_dips', 'verticalPush', 'accessory', 3, [8, 12], 2, 8, { pick: 'dips' }),
+        cutSlot('c4_lateral', 'lateralRaise', 'isolation', 3, [12, 20], 4, 9, { excludeFromTotals: true }),
+        cutSlot('c4_biceps', 'biceps', 'isolation', 3, [10, 14], 2, 9, { excludeFromTotals: true }),
+      ],
+    },
+  ],
+};
+
 /** Emphasis re-tuning, p. 228. Applied to the 3-5 @ 82.5-87.5% strength slots. */
 export const EMPHASIS = {
   balanced:  { label: 'Balanced',          repShift: 0,  pctShift: 0,    note: 'The program as written.' },
@@ -546,6 +634,7 @@ export const ADVANCED_TAPER = {
 export const TEMPLATES = {
   [INTERMEDIATE_PL.id]: INTERMEDIATE_PL,
   [INTERMEDIATE_PL_3DAY.id]: INTERMEDIATE_PL_3DAY,
+  [CUT_4DAY.id]: CUT_4DAY,
   [ADVANCED_ACCUMULATION.id]: ADVANCED_ACCUMULATION,
   [ADVANCED_INTENSIFICATION.id]: ADVANCED_INTENSIFICATION,
   [ADVANCED_TAPER.id]: ADVANCED_TAPER,
