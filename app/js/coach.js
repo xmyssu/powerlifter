@@ -1322,9 +1322,18 @@ export function milestones(state, { perLift = 3, today = todayISO() } = {}) {
         .filter((m) => m.load <= t.load + 1e-9)
         .reduce((a, b) => (a == null || b.load > a.load ? b : a), null);
       const outgrown = hit && bestCompleted.some((c) => c.load >= hit.load - 1e-9 && c.date > hit.date);
-      const missed = hit && !outgrown
+      const live = hit && !outgrown
         ? { date: hit.date, load: hit.load, daysAgo: daysBetween(hit.date, today) }
         : null;
+      // Binding a target and being its miss are two different claims. A failed
+      // 110 bench keeps 120 off the "go and get it" list, but nobody went for
+      // 120, and a card reading "120 kg — missed 3d ago" after a test week of
+      // 100, 105 and a missed 110 tells the lifter they failed a weight they
+      // never loaded. So `missed` is only ever this weight itself. A lighter
+      // miss still keeps the target out of range, though in practice the
+      // working max is already held under it (`workingMaxDetail`), so the
+      // distance shown says the same thing without claiming a failure.
+      const missed = live && live.load >= t.load - 1e-9 ? live : null;
 
       rows.push({
         lift,
@@ -1336,7 +1345,7 @@ export function milestones(state, { perLift = 3, today = todayISO() } = {}) {
         done,
         missed,
         // Within one small jump of the current estimate: go and try it.
-        inRange: !done && !missed && est > 0 && away <= step,
+        inRange: !done && !live && est > 0 && away <= step,
         away: done ? 0 : away,
         weeksOff: done || !perWeek || away <= 0 ? null : Math.ceil(away / perWeek),
         perWeek,

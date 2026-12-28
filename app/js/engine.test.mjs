@@ -2014,6 +2014,14 @@ hr('18. Missed attempts');
   const dl3 = milestones(store.getState(), { perLift: 4 }).find((m) => m.lift === 'deadlift');
   const still = [...dl3.next, dl3.cleared].filter(Boolean).find((n) => n.load === 180);
   ok(still?.missed, 'a bigger estimate does not overrule a miss — only a completed rep does');
+
+  // A miss binds the heavier milestones without being their miss. After a
+  // missed 180, the 200 card must not read "missed": nobody loaded 200.
+  const above = dl3.next.filter((n) => n.load > 180);
+  ok(above.length > 0, 'there are milestones above the missed weight');
+  ok(above.every((n) => !n.missed), 'and none of them is marked as missed');
+  ok(above.every((n) => !n.inRange), 'though none is offered while the lighter miss stands');
+  ok(above.every((n) => n.away > 0), 'each shows its distance instead');
 }
 
 /* ======================================================================

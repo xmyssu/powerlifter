@@ -6,7 +6,7 @@
    VERSION whenever the assets change.
    ========================================================================== */
 
-const VERSION = 'v42';
+const VERSION = 'v43';
 const CACHE = `powerlifter-${VERSION}`;
 
 const ASSETS = [
