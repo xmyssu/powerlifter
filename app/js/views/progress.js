@@ -11,13 +11,17 @@ import { html, raw, esc, icon, $, $$, sheet, closeSheet, fmtDate, sparkline, toa
 import { fmtLoadBare, fmtRPE, e1RM, pctOf1RM, convertLoad, parseNum, normalizeRPE, RPE_MIN, RPE_MAX } from '../rpe.js';
 import { strengthTrend, trendSummary, fmtMax } from '../coach.js';
 import { volumeAudit, templateOf, slotHistory, loadingWeeks, markSetMissed, liftRecord, isSubmaximalSlot } from '../program.js';
-import { weighIns, weighInOn, bodyTrend, dotsIn, dotsBodyweight, parseBodyweight, logWeighIn, removeWeighIn, addDaysISO } from '../body.js';
+import { weighIns, weighInOn, bodyTrend, dotsIn, dotsBodyweight, parseBodyweight, logWeighIn, removeWeighIn, addDaysISO,
+         WEIGHT_GOALS, GOAL_RATE_LIMIT, cleanGoal, goalVerdict, goalWords, parseRate,
+         waistUnit, parseWaist, waistIns, logWaist, removeWaist, waistTrend } from '../body.js';
 import { projectionFor, projectionCached } from '../projection.js';
 import { todayISO } from '../store.js';
 import { TEST_DAY } from '../templates.js';
 import { byId } from '../exercises.js';
 import * as sync from '../sync.js';
 import { rewindYears, REWIND_MIN_SESSIONS } from '../rewind.js';
+import { MUSCLE_GROUPS, MUSCLE_TARGET, muscleWeek, firstTrainingWeek, shiftWeek, thisWeek, targetBand } from '../muscles.js';
+import { POSES, PHOTO_EVERY_DAYS, photoDays, daysSincePhotos, comparePair, listPhotos, savePhotos, deletePhoto, preparePhoto } from '../photos.js';
 
 const LIFTS = [
   { key: 'squat', label: 'Squat' },
@@ -34,6 +38,8 @@ let projMode = 'target';
 let bodyRange = '4w';
 /** The month the calendar shows, as 'YYYY-MM'; null is this month. */
 let calMonth = null;
+/** The week the muscle card shows, as its Monday; null is this week. */
+let muscleWeekStart = null;
 let showAllWeights = false;
 
 const round1 = (n) => Math.round(Number(n) * 10) / 10;
@@ -338,6 +344,7 @@ function bodyTab(st) {
   const today = todayISO();
   const all = weighIns(st);
   const t = bodyTrend(st, { today });
+  const goal = cleanGoal(st.settings.weightGoal);
   const mine = all.find((b) => b.date === today);
   const last = [...all].reverse().find((b) => b.date < today);
 
@@ -356,14 +363,17 @@ function bodyTab(st) {
     return `<div class="stack-lg">
       ${form}
       <div class="empty">${icon('trend')}<p>Weigh yourself in the morning, after the bathroom and before you eat or drink, and log it here. A week of mornings and the trend starts to mean something.</p></div>
+      ${waistCard(st)}
+      ${photosSlot(st)}
     </div>`;
   }
 
+  const verdict = goal ? goalVerdict(t.pctPerWeek, goal) : null;
   const wk = t?.avg7 != null && t?.prevAvg7 != null ? t.avg7 - t.prevAvg7 : null;
   const stats = `<div class="statgrid">
       <div class="stat"><div class="stat__k">Latest</div><div class="stat__v">${f1(t.latest.value)}</div><div class="stat__s">${esc(t.latest.date === today ? 'today' : fmtDate(t.latest.date))}</div></div>
       <div class="stat"><div class="stat__k">7-day average</div><div class="stat__v">${t.avg7 != null ? f1(t.avg7) : '—'}</div><div class="stat__s">${wk != null ? `${esc(signed(wk))} on the week before` : 'needs a weigh-in this week'}</div></div>
-      <div class="stat"><div class="stat__k">4-week trend</div><div class="stat__v">${t.perWeek != null ? esc(signed(t.perWeek, 2)) : '—'}</div><div class="stat__s">${t.perWeek != null ? `${esc(units)} a week · ${esc(signed(t.pctPerWeek, 2))}%` : 'needs more mornings'}</div></div>
+      <div class="stat"><div class="stat__k">4-week trend</div><div class="stat__v${verdict === 'in' ? ' stat__v--good' : verdict ? ' stat__v--warn' : ''}">${t.perWeek != null ? esc(signed(t.perWeek, 2)) : '—'}</div><div class="stat__s">${t.perWeek != null ? `${esc(units)} a week · ${esc(signed(t.pctPerWeek, 2))}%${verdict ? ` · ${verdict === 'in' ? 'on target' : 'off target'}` : ''}` : 'needs more mornings'}</div></div>
     </div>`;
 
   const rows = [...all].reverse();
@@ -384,6 +394,7 @@ function bodyTab(st) {
       ${rows.length > shown.length ? `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-weighall>Show all ${rows.length}</button>` : ''}
     </div>`;
 
+  const chart = weightChart(all, today, goal);
   return `<div class="stack-lg">
     ${form}
     <div class="card">
@@ -393,12 +404,51 @@ function bodyTab(st) {
           ${[['4w', '4 wk'], ['3m', '3 mo'], ['all', 'All']].map(([k, l]) => `<button class="seg__btn" style="min-height:30px;padding:0 10px;white-space:nowrap" data-bodyrange="${k}" aria-pressed="${bodyRange === k}">${l}</button>`).join('')}
         </div>
       </div>
-      ${weightChart(all, today)}
-      <div class="chart-legend" style="margin-top:8px"><span><i class="legend-dot"></i>Morning weight</span><span><i class="legend-line"></i>7-day average</span></div>
+      ${chart.svg}
+      <div class="chart-legend" style="margin-top:8px"><span><i class="legend-dot"></i>Morning weight</span><span><i class="legend-line"></i>7-day average</span>${chart.band ? '<span><i class="legend-band legend-band--goal"></i>Target pace</span>' : ''}</div>
       <div style="margin-top:14px">${stats}</div>
-      <p class="cite" style="margin-top:10px">One morning can be a kilo off on water and food alone, so watch the average rather than the day. For building muscle, the 4-week trend in % of bodyweight a week is the number people usually steer by.</p>
+      ${goalLine(st, t, goal)}
+      <p class="cite" style="margin-top:10px">One morning can be a kilo off on water and food alone, so watch the average rather than the day. For building muscle, the 4-week trend in % of bodyweight a week is the number people usually steer by.${chart.band ? ' The shaded wedge is your target pace, started from your 7-day average four weeks before the goal was set, or where the chart starts if that is later: a 7-day line inside it is on pace.' : ''}</p>
     </div>
+    ${waistCard(st)}
+    ${photosSlot(st)}
     ${list}
+  </div>`;
+}
+
+/** A rate in % a week with its sign: "+0.25", "−1", "0". */
+function fmtPct(v) {
+  const s = Math.abs(v).toFixed(2).replace(/\.?0+$/, '');
+  return v > 0 ? `+${s}` : v < 0 ? `−${s}` : '0';
+}
+
+/** A goal as words: "gain 0.25–0.5% a week", "lose 0.5–1% a week", "hold within ±0.15% a week". */
+function goalRangeWords(goal) {
+  const a = (v) => Math.abs(v).toFixed(2).replace(/\.?0+$/, '');
+  if (goal.lo >= 0) return `gain ${a(goal.lo)}–${a(goal.hi)}% a week`;
+  if (goal.hi <= 0) return `lose ${a(goal.hi)}–${a(goal.lo)}% a week`;
+  return `hold within ${fmtPct(goal.lo)} to ${fmtPct(goal.hi)}% a week`;
+}
+
+/** The goal under the stats, and where the trend sits against it; or the way to set one. */
+function goalLine(st, t, goal) {
+  if (!goal) {
+    return `<button class="linkish small" type="button" data-goal style="margin-top:12px">Set a goal for the trend: gain, maintain or cut</button>`;
+  }
+  const units = st.profile.units;
+  const base = t?.avg7 ?? t?.latest?.value ?? null;
+  const kg = (pct) => fmtPct(Math.round(base * pct) / 100);
+  // The gentler end first, as the goal's own words put it.
+  const [p1, p2] = goal.hi <= 0 ? [goal.hi, goal.lo] : [goal.lo, goal.hi];
+  const words = t?.pctPerWeek != null ? goalWords(t.pctPerWeek, goal) : null;
+  return `<div class="row-between" style="margin-top:12px;align-items:flex-start">
+    <div class="small grow">
+      <b>Goal:</b> ${esc(goalRangeWords(goal))}${base ? ` <span class="muted">(${esc(kg(p1))} to ${esc(kg(p2))} ${esc(units)} a week)</span>` : ''}
+      <div class="muted" style="margin-top:3px">${words
+        ? `Your 4-week trend is ${esc(fmtPct(t.pctPerWeek))}% a week: ${esc(words)}.`
+        : 'A few more mornings and the trend can be read against it.'}</div>
+    </div>
+    <button class="btn btn--ghost" style="flex:0 0 auto;min-height:36px;padding:0 12px" data-goal>Change</button>
   </div>`;
 }
 
@@ -409,36 +459,527 @@ function avg7At(all, iso) {
   return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
 }
 
-function weightChart(all, today) {
+const dayNumISO = (iso) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000);
+
+/**
+ * The target pace as a wedge: from the 7-day average where it starts, out to
+ * today at the goal's two rates. It starts four weeks before the goal was set,
+ * because the four-week trend is what the goal is read against, or where the
+ * chart starts if that is later. Under a week long it would be a sliver, and the
+ * line under the chart says the same thing better, so it is left out.
+ */
+function goalBand(all, goal, { from, today }) {
+  let anchor = goal.since ? addDaysISO(goal.since, -27) : from;
+  if (anchor < from) anchor = from;
+  let v0 = avg7At(all, anchor);
+  if (v0 == null) {
+    const next = all.find((b) => b.date >= anchor && b.date <= today);
+    if (!next) return null;
+    anchor = next.date;
+    v0 = avg7At(all, anchor);
+  }
+  const weeks = (dayNumISO(today) - dayNumISO(anchor)) / 7;
+  if (!(v0 > 0) || weeks < 1) return null;
+  return { from: anchor, v0, lo: v0 * (1 + (goal.lo / 100) * weeks), hi: v0 * (1 + (goal.hi / 100) * weeks) };
+}
+
+function weightChart(all, today, goal = null) {
   const W = 320, H = 150, PL = 34, PR = 6, PT = 8, PB = 20;
   const start = bodyRange === '4w' ? addDaysISO(today, -27) : bodyRange === '3m' ? addDaysISO(today, -90) : all[0].date;
   const pts = all.filter((b) => b.date >= start && b.date <= today);
   if (pts.length < 2) {
-    return `<div class="card card--flat card--pad-sm center small muted">${pts.length ? 'One weigh-in in this range — a line needs two.' : 'No weigh-ins in this range.'}</div>`;
+    return { svg: `<div class="card card--flat card--pad-sm center small muted">${pts.length ? 'One weigh-in in this range — a line needs two.' : 'No weigh-ins in this range.'}</div>`, band: null };
   }
-  const dayNum = (iso) => Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000);
-  const x0 = dayNum(bodyRange === 'all' ? pts[0].date : start);
-  const x1 = Math.max(dayNum(today), x0 + 1);
+  const from = bodyRange === 'all' ? pts[0].date : start;
+  const x0 = dayNumISO(from);
+  const x1 = Math.max(dayNumISO(today), x0 + 1);
   const avg = pts.map((b) => ({ date: b.date, value: avg7At(all, b.date) }));
   const vals = [...pts.map((b) => b.value), ...avg.map((a) => a.value)];
   let min = Math.min(...vals), max = Math.max(...vals);
+  const band = goal ? goalBand(all, goal, { from, today }) : null;
+  if (band) {
+    // The wedge widens the axis to show where it ends, but never by more than
+    // the data's own spread either way: a long cut drawn in full would leave
+    // the weights themselves as a flat line along the top. It is clipped there.
+    const spread = Math.max(1, max - min);
+    for (const v of [band.lo, band.hi]) {
+      const c = Math.min(max + spread, Math.max(min - spread, v));
+      min = Math.min(min, c);
+      max = Math.max(max, c);
+    }
+  }
   const pad = (max - min) * 0.15 || 1;
   min = Math.floor(min - pad);
   max = Math.ceil(max + pad);
   const span = max - min || 1;
-  const x = (iso) => PL + ((dayNum(iso) - x0) / (x1 - x0)) * (W - PL - PR);
+  const x = (iso) => PL + ((dayNumISO(iso) - x0) / (x1 - x0)) * (W - PL - PR);
   const y = (v) => PT + (1 - (v - min) / span) * (H - PT - PB);
   const line = avg.map((a, i) => `${i ? 'L' : 'M'}${x(a.date).toFixed(1)},${y(a.value).toFixed(1)}`).join(' ');
   const ticks = [min, min + span / 2, max];
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bodyweight over time">
+  const wedge = band ? `<clipPath id="bwclip"><rect x="${PL}" y="${PT}" width="${W - PL - PR}" height="${H - PT - PB}"/></clipPath>
+    <polygon class="chart__band" clip-path="url(#bwclip)" points="${x(band.from).toFixed(1)},${y(band.v0).toFixed(1)} ${x(today).toFixed(1)},${y(band.hi).toFixed(1)} ${x(today).toFixed(1)},${y(band.lo).toFixed(1)}"/>` : '';
+  return {
+    band,
+    svg: `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bodyweight over time${band ? ', with the target pace' : ''}">
     ${ticks.map((v) => `
       <line class="chart__grid" x1="${PL}" y1="${y(v).toFixed(1)}" x2="${W - PR}" y2="${y(v).toFixed(1)}"/>
       <text class="chart__lbl" x="0" y="${(y(v) + 3.5).toFixed(1)}">${round1(v)}</text>`).join('')}
+    ${wedge}
     ${pts.map((b) => `<circle class="chart__dot chart__dot--soft" cx="${x(b.date).toFixed(1)}" cy="${y(b.value).toFixed(1)}" r="2.4"/>`).join('')}
     <path class="chart__line" d="${line}"/>
-    <text class="chart__lbl" x="${PL}" y="${H - 5}">${esc(fmtDate(bodyRange === 'all' ? pts[0].date : start))}</text>
+    <text class="chart__lbl" x="${PL}" y="${H - 5}">${esc(fmtDate(from))}</text>
     <text class="chart__lbl" x="${W - PR}" y="${H - 5}" text-anchor="end">${esc(fmtDate(today))}</text>
-  </svg>`;
+  </svg>`,
+  };
+}
+
+/** Set, change or clear the goal for the trend. */
+function openGoal(ctx) {
+  const st = ctx.state;
+  const units = st.profile.units;
+  const today = todayISO();
+  const cur = cleanGoal(st.settings.weightGoal);
+  const t = bodyTrend(st, { today });
+  const base = t ? (t.avg7 ?? t.latest.value) : (Number(st.profile.bodyweight) > 0 ? Number(st.profile.bodyweight) : null);
+  let phase = cur?.phase || (templateOf(st.program).goal === 'cut' ? 'cut' : 'gain');
+  const mag = (v) => String(Math.abs(v).toFixed(2)).replace(/\.?0+$/, '');
+  // Boxes take sizes, not signs: the phone's decimal pad has no minus key, and
+  // "lose 0.5 to 1" says what "-1 to -0.5" makes you work out.
+  const boxesFor = (p) => {
+    const g = cur && cur.phase === p ? cur : WEIGHT_GOALS[p];
+    if (p === 'maintain') return [mag(g.hi), ''];
+    return p === 'cut' ? [mag(g.hi), mag(g.lo)] : [mag(g.lo), mag(g.hi)];
+  };
+  sheet({
+    title: 'Bodyweight goal',
+    body: `<div class="stack">
+      <div class="seg">
+        ${['gain', 'maintain', 'cut'].map((p) => `<button class="seg__btn" data-gphase="${p}" aria-pressed="${p === phase}">${esc(WEIGHT_GOALS[p].label)}</button>`).join('')}
+      </div>
+      <div class="row" style="gap:8px;align-items:center" data-gboxes></div>
+      <p class="small muted" data-ghint></p>
+      <p class="cite" data-gcite></p>
+      <button class="btn btn--primary btn--block" data-gsave>Save goal</button>
+      ${cur ? '<button class="btn btn--ghost btn--block" data-gclear>Remove the goal</button>' : ''}
+    </div>`,
+    onMount(root, close) {
+      const boxes = $('[data-gboxes]', root);
+      const read = () => [...boxes.querySelectorAll('input')].map((i) => parseRate(i.value));
+      /** The goal the boxes say, as signed rates, or null with a reason. */
+      const goalOf = () => {
+        const [a, b] = read();
+        if (phase === 'maintain') {
+          if (!(a > 0)) return { error: 'Type how far either way still counts as holding, like 0.15.' };
+          return { phase, lo: -a, hi: a };
+        }
+        if (!(a > 0) || !(b > 0)) return { error: `Type two rates between 0 and ${GOAL_RATE_LIMIT}, like ${phase === 'cut' ? '0.5 and 1' : '0.25 and 0.5'}.` };
+        const lo = Math.min(a, b), hi = Math.max(a, b);
+        return phase === 'cut' ? { phase, lo: -hi, hi: -lo } : { phase, lo, hi };
+      };
+      const hint = () => {
+        const g = goalOf();
+        const el = $('[data-ghint]', root);
+        if (g.error || !base) { el.textContent = g.error || ''; return; }
+        const kgw = (p) => Math.round(base * p) / 100;
+        // In the order the boxes read: the gentler end first, gaining or losing.
+        const [p1, p2] = phase === 'cut' ? [g.hi, g.lo] : [g.lo, g.hi];
+        const month = (p) => fmtPct(Math.round(kgw(p) * 4.35 * 10) / 10);
+        el.textContent = phase === 'maintain'
+          ? `At ${f1(base)} ${units}: within ${fmtPct(kgw(g.hi)).replace('+', '±')} ${units} a week.`
+          : `At ${f1(base)} ${units}: ${fmtPct(kgw(p1))} to ${fmtPct(kgw(p2))} ${units} a week, about ${month(p1)} to ${month(p2)} ${units} a month.`;
+      };
+      const draw = () => {
+        const [a, b] = boxesFor(phase);
+        const box = (id, v, label) => `<div class="field grow" style="gap:4px"><label class="field__label" for="${id}">${label}</label>
+          <input class="input input--num" id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${esc(v)}"></div>`;
+        boxes.innerHTML = phase === 'maintain'
+          ? `${box('gm', a, 'Within ± (% a week)')}`
+          : `${box('ga', a, `${phase === 'cut' ? 'Lose' : 'Gain'} from (% a week)`)}${box('gb', b, 'to (% a week)')}`;
+        $('[data-gcite]', root).textContent = WEIGHT_GOALS[phase].cite;
+        boxes.querySelectorAll('input').forEach((i) => i.oninput = hint);
+        $$('[data-gphase]', root).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.gphase === phase)));
+        hint();
+      };
+      $$('[data-gphase]', root).forEach((b) => b.onclick = () => { phase = b.dataset.gphase; draw(); });
+      $('[data-gsave]', root).onclick = () => {
+        const g = goalOf();
+        if (g.error) { toast(g.error, 'bad'); return; }
+        // Moving the rates keeps the date the goal was set; a new kind of goal starts today.
+        const since = cur && cur.phase === g.phase && cur.since ? cur.since : today;
+        ctx.store.update((s) => { s.settings.weightGoal = cleanGoal({ ...g, since }); });
+        toast(`Goal set: ${goalRangeWords(cleanGoal({ ...g, since }))}.`, 'good');
+        close();
+        ctx.refresh();
+      };
+      const clear = $('[data-gclear]', root);
+      if (clear) clear.onclick = () => {
+        ctx.store.update((s) => { s.settings.weightGoal = null; });
+        toast('Goal removed.');
+        close();
+        ctx.refresh();
+      };
+      draw();
+    },
+  });
+}
+
+/* ---- waist --------------------------------------------------------------- */
+
+let showAllWaist = false;
+
+/** "4 weeks", "10 days". */
+const spanWords = (days) => (days >= 14 ? `${Math.round(days / 7)} weeks` : `${days} days`);
+
+function waistCard(st) {
+  const units = st.profile.units;
+  const wu = waistUnit(units);
+  const all = waistIns(st);
+  const head = `<div class="row-between" style="margin-bottom:${all.length ? 10 : 6}px">
+      <b>Waist</b>
+      <button class="btn btn--ghost" style="min-height:36px;padding:0 12px" data-waist>${icon('plus')} Log waist</button>
+    </div>`;
+  const how = 'Once a week, with the tape level around your navel, standing relaxed after a normal breath out, on a weigh-in morning.';
+  if (!all.length) {
+    return `<div class="card">${head}
+      <p class="small muted">${how} Next to the weight it shows what a gain is made of: a weight that climbs while the waist holds is mostly not fat.</p>
+    </div>`;
+  }
+  const w = waistTrend(st);
+  const rows = [...all].reverse();
+  const shown = showAllWaist ? rows : rows.slice(0, 5);
+  return `<div class="card">${head}
+    <div class="statgrid">
+      <div class="stat"><div class="stat__k">Latest</div><div class="stat__v">${f1(w.latest.value)}<small style="font-size:.75rem"> ${esc(wu)}</small></div><div class="stat__s">${esc(fmtDate(w.latest.date))}</div></div>
+      <div class="stat"><div class="stat__k">Change</div><div class="stat__v">${w.change != null ? esc(signed(w.change)) : '—'}</div><div class="stat__s">${w.change != null ? `${esc(wu)} over ${esc(spanWords(w.days))}` : 'needs a week more'}</div></div>
+      <div class="stat"><div class="stat__k">Weight then</div><div class="stat__v">${w.weightChange != null ? esc(signed(w.weightChange)) : '—'}</div><div class="stat__s">${w.weightChange != null ? `${esc(units)} over the same days` : w.change != null ? 'needs weigh-ins both weeks' : 'same days as the change'}</div></div>
+    </div>
+    ${all.length >= 3 ? `<div class="waistspark" style="margin-top:12px">${sparkline(all.map((x) => x.value), { w: 320, h: 40 })}</div>` : ''}
+    <div style="margin-top:8px">
+      ${shown.map((x) => `<button class="hist" data-waistedit="${esc(x.date)}">
+        <div class="hist__date">${esc(fmtDate(x.date))}</div>
+        <div class="hist__body"><div class="hist__t mono">${f1(x.value)} ${esc(wu)}</div></div>
+        ${icon('chevron', 'dim')}
+      </button>`).join('')}
+      ${rows.length > shown.length ? `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-waistall>Show all ${rows.length}</button>` : ''}
+    </div>
+    <p class="cite" style="margin-top:10px">${how} The weight beside the change is the 7-day average at each end. A weight that climbs while the waist holds is mostly not fat; both climbing together is the sign to slow the gain.</p>
+  </div>`;
+}
+
+/** Add, change or remove one day's waist. */
+function openWaist(ctx, date) {
+  const st = ctx.state;
+  const wu = waistUnit(st.profile.units);
+  const today = todayISO();
+  const cur = date ? waistIns(st).find((w) => w.date === date) : null;
+  sheet({
+    title: cur ? `Waist — ${fmtDate(date)}` : 'Log your waist',
+    body: `<div class="stack">
+      <div class="field"><label class="field__label" for="wsdate">Date</label>
+        <input class="input" id="wsdate" type="date" max="${today}" value="${esc(date || today)}" data-wsdate></div>
+      <div class="field"><label class="field__label" for="wsval">Waist (${esc(wu)})</label>
+        <input class="input input--num" id="wsval" type="text" inputmode="decimal" autocomplete="off" value="${cur ? esc(f1(cur.value)) : ''}" data-wsval></div>
+      <button class="btn btn--primary btn--block" data-wssave>Save</button>
+      ${cur ? '<button class="btn btn--ghost btn--block" data-wsdel>Delete this one</button>' : ''}
+    </div>`,
+    onMount(root, close) {
+      $('[data-wssave]', root).onclick = () => {
+        const d = $('[data-wsdate]', root).value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || d > today) { toast('Pick a date up to today.', 'bad'); return; }
+        const v = parseWaist($('[data-wsval]', root).value, st.profile.units);
+        if (v == null) { toast(`That does not look like a waist in ${wu}.`, 'bad'); return; }
+        ctx.store.update((s) => {
+          if (cur && date !== d) removeWaist(s, date);
+          logWaist(s, d, v);
+        });
+        toast(`Waist ${f1(v)} ${wu} logged${d === today ? '' : ` for ${fmtDate(d)}`}.`, 'good');
+        close();
+        ctx.refresh();
+      };
+      const del = $('[data-wsdel]', root);
+      if (del) del.onclick = () => {
+        ctx.store.update((s) => { removeWaist(s, date); });
+        toast(`Waist for ${fmtDate(date)} deleted.`);
+        close();
+        ctx.refresh();
+      };
+    },
+  });
+}
+
+/* ---- progress photos ------------------------------------------------------ */
+
+/**
+ * The photos as last read from the phone's photo store (photos.js), with a
+ * thumbnail URL for each; null until the first read. The store is read
+ * asynchronously and the tab is drawn synchronously, so the tab draws from
+ * this and asks for a redraw once the first read lands. Read again after
+ * every change, and the old thumbnail URLs are let go then.
+ */
+let photoCache = null;
+let photoReading = null;
+let showAllPhotos = false;
+/** Picture URLs handed to an open sheet (viewer, comparison, picked previews); let go when the next one opens. */
+let fullUrls = [];
+
+function releaseFull() {
+  fullUrls.forEach((u) => URL.revokeObjectURL(u));
+  fullUrls = [];
+}
+function fullUrl(photo) {
+  const u = URL.createObjectURL(photo.blob);
+  fullUrls.push(u);
+  return u;
+}
+
+function readPhotos() {
+  if (photoReading) return photoReading;
+  photoReading = listPhotos().then((list) => {
+    const old = photoCache;
+    photoCache = { list, thumbs: new Map(list.map((p) => [p.id, URL.createObjectURL(p.thumb || p.blob)])), error: null };
+    old?.thumbs.forEach((u) => URL.revokeObjectURL(u));
+    return photoCache;
+  }).catch((e) => {
+    photoCache = { list: [], thumbs: new Map(), error: e?.message || 'The photo store could not be read.' };
+    return photoCache;
+  }).finally(() => { photoReading = null; });
+  return photoReading;
+}
+
+/** The 7-day average weight at a day, or the nearest weigh-in within three days of it. */
+function weightNear(st, iso) {
+  const all = weighIns(st);
+  const avg = avg7At(all, iso);
+  // Rounded as `bodyTrend` rounds its average, so the same day reads the same here as on the card above.
+  if (avg != null) return Math.round(avg * 100) / 100;
+  let best = null;
+  for (const b of all) {
+    const d = Math.abs(dayNumISO(b.date) - dayNumISO(iso));
+    if (d <= 3 && (!best || d < best.d)) best = { d, v: b.value };
+  }
+  return best ? best.v : null;
+}
+
+/** The waist taped nearest a day, within a week of it. */
+function waistNear(st, iso) {
+  let best = null;
+  for (const w of waistIns(st)) {
+    const d = Math.abs(dayNumISO(w.date) - dayNumISO(iso));
+    if (d <= 7 && (!best || d < best.d)) best = { d, v: w.value };
+  }
+  return best ? best.v : null;
+}
+
+/** "100.4 kg · 92.7 cm" for a day, from what was logged around it. */
+function dayStats(st, iso) {
+  const w = weightNear(st, iso), t = waistNear(st, iso);
+  return [w != null ? `${f1(w)} ${st.profile.units}` : null, t != null ? `${f1(t)} ${waistUnit(st.profile.units)}` : null]
+    .filter(Boolean).join(' · ');
+}
+
+const PHOTO_PRIVATE = 'Kept on this phone only: never synced, never in a backup, never on the dashboard. To keep one anywhere else, open it and save a copy.';
+
+/** Where the progress photos card goes: drawn from the cache, or a placeholder until the first read. */
+function photosSlot(st) {
+  return `<div data-photos>${photoCache ? photosCard(st, photoCache)
+    : '<div class="card"><b>Progress photos</b><p class="small muted" style="margin-top:6px">Opening your photos…</p></div>'}</div>`;
+}
+
+function photosCard(st, cache) {
+  const days = photoDays(cache.list);
+  const head = `<div class="row-between" style="margin-bottom:${days.length ? 12 : 6}px">
+      <b>Progress photos</b>
+      <button class="btn btn--ghost" style="min-height:36px;padding:0 12px" data-photoadd ${cache.error ? 'disabled' : ''}>${icon('plus')} Add photos</button>
+    </div>`;
+  if (cache.error) return `<div class="card">${head}<p class="small muted">${esc(cache.error)}</p></div>`;
+  if (!days.length) {
+    return `<div class="card">${head}
+      <p class="small muted">Front, side and back, about once a month, in the same spot, light and time of day. The scale and the tape say how much changed; photos show where.</p>
+      <p class="cite" style="margin-top:8px">${PHOTO_PRIVATE}</p>
+    </div>`;
+  }
+  const since = daysSincePhotos(cache.list, todayISO());
+  const shown = showAllPhotos ? days : days.slice(0, 3);
+  return `<div class="card">${head}
+    ${since != null && since >= PHOTO_EVERY_DAYS ? `<div class="banner" style="margin-bottom:12px">${since} days since the last ones: a good day for a new set.</div>` : ''}
+    ${shown.map((d) => `<div class="photoday">
+      <div class="row-between small" style="margin-bottom:6px"><span>${esc(fmtDate(d.date))}</span><span class="muted mono">${esc(dayStats(st, d.date))}</span></div>
+      <div class="photogrid">${POSES.map((p) => {
+        const ph = d.poses[p.id];
+        return ph
+          ? `<button class="photothumb" data-photo="${esc(ph.id)}" aria-label="${esc(`${p.label}, ${fmtDate(d.date)}`)}"><img src="${esc(cache.thumbs.get(ph.id) || '')}" alt=""></button>`
+          : `<div class="photothumb photothumb--empty"><span class="tiny dim">${esc(p.label)}</span></div>`;
+      }).join('')}</div>
+    </div>`).join('')}
+    ${days.length > shown.length ? `<button class="btn btn--ghost btn--block" style="margin-top:12px" data-photoall>Show all ${days.length} days</button>` : ''}
+    ${POSES.some((p) => comparePair(cache.list, p.id)) ? `<button class="btn btn--ghost btn--block" style="margin-top:10px" data-photocompare>Compare two days</button>` : ''}
+    <p class="cite" style="margin-top:10px">${PHOTO_PRIVATE}</p>
+  </div>`;
+}
+
+/** Pick up to three photos for a day, one per pose, and store them. */
+function openPhotoAdd(ctx) {
+  const today = todayISO();
+  const picked = {};
+  releaseFull();
+  sheet({
+    title: 'Add progress photos',
+    body: `<div class="stack">
+      <div class="field"><label class="field__label" for="phdate">Date</label>
+        <input class="input" id="phdate" type="date" max="${today}" value="${today}" data-phdate></div>
+      <div class="photogrid">
+        ${POSES.map((p) => `<label class="photothumb photothumb--pick" data-phtile="${p.id}">
+          <span class="photothumb__label" data-phlabel="${p.id}">${icon('plus')}<span>${esc(p.label)}</span></span>
+          <input type="file" accept="image/*" data-phfile="${p.id}" aria-label="${esc(`${p.label} photo`)}">
+        </label>`).join('')}
+      </div>
+      <p class="small muted">Any of the three, from the camera or your library. A photo already there for that day and pose is replaced.</p>
+      <button class="btn btn--primary btn--block" data-phsave disabled>Save photos</button>
+    </div>`,
+    onMount(root, close) {
+      const save = $('[data-phsave]', root);
+      $$('[data-phfile]', root).forEach((input) => input.onchange = () => {
+        const pose = input.dataset.phfile;
+        const file = input.files?.[0];
+        if (!file) return;
+        if (picked[pose]) URL.revokeObjectURL(picked[pose].url);
+        picked[pose] = { file, url: fullUrl({ blob: file }) };
+        const label = $(`[data-phlabel="${pose}"]`, root);
+        label.innerHTML = `<img src="${esc(picked[pose].url)}" alt="">`;
+        label.classList.add('photothumb__label--img');
+        save.disabled = false;
+      });
+      save.onclick = async () => {
+        const date = $('[data-phdate]', root).value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > today) { toast('Pick a date up to today.', 'bad'); return; }
+        const poses = Object.keys(picked);
+        if (!poses.length) return;
+        save.disabled = true;
+        save.textContent = 'Saving…';
+        try {
+          const records = [];
+          for (const pose of poses) records.push({ ...(await preparePhoto(picked[pose].file)), date, pose });
+          await savePhotos(records);
+          releaseFull();
+          close();
+          toast(`${records.length} photo${records.length === 1 ? '' : 's'} saved on this phone.`, 'good');
+          await readPhotos();
+          ctx.refresh();
+        } catch (e) {
+          toast(e?.message || 'Those photos could not be saved.', 'bad', 5000);
+          save.disabled = false;
+          save.textContent = 'Save photos';
+        }
+      };
+    },
+  });
+}
+
+/** One photo, full size, with what was logged around it. */
+function openPhoto(ctx, id) {
+  const st = ctx.state;
+  const ph = photoCache?.list.find((x) => x.id === id);
+  if (!ph) return;
+  releaseFull();
+  const pose = POSES.find((p) => p.id === ph.pose)?.label || ph.pose;
+  const stats = dayStats(st, ph.date);
+  sheet({
+    title: `${pose} · ${fmtDate(ph.date)}`,
+    body: `<div class="stack">
+      <img class="photofull" src="${esc(fullUrl(ph))}" alt="${esc(`${pose}, ${fmtDate(ph.date)}`)}">
+      ${stats ? `<div class="small muted center mono">${esc(stats)}</div>` : ''}
+      <div class="row" style="gap:8px">
+        ${comparePair(photoCache.list, ph.pose) ? '<button class="btn btn--ghost grow" data-phcmp>Compare</button>' : ''}
+        <button class="btn btn--ghost grow" data-phcopy>${icon('download')} Save a copy</button>
+      </div>
+      <button class="btn btn--bare btn--block" data-phdel style="color:var(--bad)">Delete this photo</button>
+    </div>`,
+    onMount(root) {
+      const cmp = $('[data-phcmp]', root);
+      if (cmp) cmp.onclick = () => openCompare(ctx, { pose: ph.pose, to: ph.date });
+      $('[data-phcopy]', root).onclick = () => savePhotoCopy(ph);
+      $('[data-phdel]', root).onclick = async () => {
+        const yes = await confirmSheet({
+          title: 'Delete this photo?',
+          message: `The ${pose.toLowerCase()} photo from ${fmtDate(ph.date)}. It is only on this phone, so it cannot be brought back.`,
+          confirmLabel: 'Delete', danger: true,
+        });
+        // Cancel goes back to the photo, which the question had replaced.
+        if (!yes) { openPhoto(ctx, ph.id); return; }
+        try {
+          await deletePhoto(ph.id);
+          releaseFull();
+          toast('Photo deleted.');
+          await readPhotos();
+          ctx.refresh();
+        } catch (e) {
+          toast(e?.message || 'That photo could not be deleted.', 'bad');
+        }
+      };
+    },
+  });
+}
+
+/** A copy out of the app: the share sheet where there is one (Save Image on a phone), a download where not. */
+async function savePhotoCopy(ph) {
+  const name = `progress-${ph.date}-${ph.pose}.jpg`;
+  const file = new File([ph.blob], name, { type: 'image/jpeg' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e?.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+/** Two days of one pose side by side, with what changed between them. */
+function openCompare(ctx, { pose = null, from = null, to = null } = {}) {
+  const st = ctx.state;
+  const list = photoCache?.list || [];
+  pose = pose && comparePair(list, pose) ? pose : POSES.find((p) => comparePair(list, p.id))?.id;
+  if (!pose) return;
+  const days = photoDays(list).filter((d) => d.poses[pose]);
+  const pair = comparePair(list, pose);
+  const has = (d) => days.some((x) => x.date === d);
+  from = has(from) ? from : pair.from;
+  to = has(to) ? to : pair.to;
+  if (from === to) from = days.find((d) => d.date !== to)?.date || from;
+  if (from > to) [from, to] = [to, from];
+  releaseFull();
+
+  const units = st.profile.units;
+  const w0 = weightNear(st, from), w1 = weightNear(st, to);
+  const t0 = waistNear(st, from), t1 = waistNear(st, to);
+  const gap = dayNumISO(to) - dayNumISO(from);
+  const diff = [
+    `${gap} days apart`,
+    w0 != null && w1 != null ? `${signed(w1 - w0)} ${units}` : null,
+    t0 != null && t1 != null ? `${signed(t1 - t0)} ${waistUnit(units)} waist` : null,
+  ].filter(Boolean).join(' · ');
+  const side = (d, i) => `<div class="photocmp__side">
+      <select class="select" data-cmpdate="${i}" aria-label="${i ? 'Later day' : 'Earlier day'}">
+        ${days.map((x) => `<option value="${esc(x.date)}" ${x.date === d ? 'selected' : ''}>${esc(fmtDate(x.date))}</option>`).join('')}
+      </select>
+      <img class="photocmp__img" src="${esc(fullUrl(days.find((x) => x.date === d).poses[pose]))}" alt="${esc(fmtDate(d))}">
+      <div class="tiny muted center mono">${esc(dayStats(st, d) || '—')}</div>
+    </div>`;
+  sheet({
+    title: 'Compare',
+    body: `<div class="stack">
+      <div class="seg">${POSES.map((p) => `<button class="seg__btn" data-cmppose="${p.id}" aria-pressed="${p.id === pose}" ${comparePair(list, p.id) ? '' : 'disabled'}>${esc(p.label)}</button>`).join('')}</div>
+      <div class="photocmp">${side(from, 0)}${side(to, 1)}</div>
+      <div class="small center">${esc(diff)}</div>
+    </div>`,
+    onMount(root) {
+      $$('[data-cmppose]', root).forEach((b) => b.onclick = () => openCompare(ctx, { pose: b.dataset.cmppose }));
+      const pick = () => openCompare(ctx, { pose, from: $('[data-cmpdate="0"]', root).value, to: $('[data-cmpdate="1"]', root).value });
+      $$('[data-cmpdate]', root).forEach((sel) => sel.onchange = pick);
+    },
+  });
 }
 
 /** Save a weight for a date; tell the weight channel if sync is on. */
@@ -989,8 +1530,79 @@ async function openCorrect(ctx, id) {
 
 function volumeTab(st) {
   return `<div class="stack-lg">
+    ${muscleCard(st)}
     ${volumeCard(st)}
     ${completionCard(st)}
+  </div>`;
+}
+
+/** A set count to a tenth, without a trailing ".0". */
+const fmtSets = (v) => (Math.round(v * 10) / 10).toFixed(Math.round(v * 10) % 10 ? 1 : 0);
+
+/**
+ * Hard sets per muscle, as logged, for one week (muscles.js).
+ *
+ * Each bar is this week's count against the book's 10-20 range, with a tick
+ * where last week ended, so a week in progress reads against the one before it
+ * rather than against a target it has not had the days to reach. One scale for
+ * every bar, so a short bar is a small number and not just a short range.
+ */
+function muscleCard(st) {
+  const first = firstTrainingWeek(st);
+  if (!first) return '';
+  const current = thisWeek();
+  const start = muscleWeekStart && muscleWeekStart >= first && muscleWeekStart <= current ? muscleWeekStart : current;
+  const live = start === current;
+  const wk = muscleWeek(st, start);
+  const prev = muscleWeek(st, shiftWeek(start, -1));
+  const [lo, hi] = MUSCLE_TARGET;
+  const major = MUSCLE_GROUPS.filter((g) => g.major);
+  const minor = MUSCLE_GROUPS.filter((g) => !g.major && wk.groups[g.id].sets > 0);
+  const scale = Math.max(hi + 4, ...major.flatMap((g) => [wk.groups[g.id].sets, prev.groups[g.id].sets]).map((v) => v + 1));
+  const pct = (v) => `${Math.min(100, (v / scale) * 100).toFixed(1)}%`;
+  const title = live ? 'This week so far' : `${fmtDate(start)} – ${fmtDate(addDaysISO(start, 6))}`;
+
+  const rows = major.map((g) => {
+    const row = wk.groups[g.id];
+    const before = prev.groups[g.id].sets;
+    const band = targetBand(row.sets);
+    // A week still running is short of the range by design until Sunday.
+    const flag = band === 'over' ? `over ${hi}` : band === 'under' && !live ? `under ${lo}` : '';
+    const parts = row.by.map((b) => `${esc(b.name)} <span class="mono">${b.sets}</span>${b.rate < 1 ? ' <span class="dim">× ½</span>' : ''}`);
+    return `<details class="mrow">
+      <summary class="mrow__head">
+        <span class="row-between">
+          <span class="small">${esc(g.label)}</span>
+          <span class="small"><b class="mono">${fmtSets(row.sets)}</b> <span class="dim">set${row.sets === 1 ? '' : 's'}${flag ? ` · ${flag}` : ''}</span></span>
+        </span>
+        <span class="vbar__track">
+          <span class="vbar__zone" style="left:${pct(lo)};width:${((hi - lo) / scale * 100).toFixed(1)}%"></span>
+          <span class="vbar__fill ${band === 'in' ? 'vbar__fill--good' : ''}" style="width:${pct(row.sets)}"></span>
+          ${before > 0 ? `<span class="vbar__tick" style="left:${pct(before)}"></span>` : ''}
+        </span>
+      </summary>
+      <div class="mrow__body tiny">
+        ${row.by.length ? `${parts.join(' · ')}` : 'No hard sets for this one.'}
+        <div class="dim" style="margin-top:4px">${row.days ? `On ${row.days} day${row.days === 1 ? '' : 's'}. ` : ''}The week before: ${fmtSets(before)}.</div>
+      </div>
+    </details>`;
+  }).join('');
+
+  return `<div class="card">
+    <div class="eyebrow" style="margin-bottom:10px">Hard sets per muscle, as logged</div>
+    <div class="cal__nav" style="margin-bottom:6px">
+      <button class="iconbtn" data-mweek="-1" aria-label="Week before" ${start > first ? '' : 'disabled'}>${icon('back')}</button>
+      <b>${esc(title)}</b>
+      <button class="iconbtn" data-mweek="1" aria-label="Week after" ${live ? 'disabled' : ''}>${icon('chevron')}</button>
+    </div>
+    <div class="tiny dim center" style="margin-bottom:12px">${wk.sessions
+      ? `${wk.sessions} session${wk.sessions === 1 ? '' : 's'} · ${wk.hardSets} hard set${wk.hardSets === 1 ? '' : 's'}`
+      : live ? 'Nothing logged yet this week.' : 'Nothing logged that week.'}</div>
+    <div class="stack-sm">${rows}</div>
+    ${minor.length ? `<p class="small muted" style="margin-top:12px">Also worked: ${minor.map((g) => `${esc(g.label)} <span class="mono">${fmtSets(wk.groups[g.id].sets)}</span>`).join(' · ')}</p>` : ''}
+    ${wk.unknown ? `<p class="small muted" style="margin-top:6px">${wk.unknown} set${wk.unknown === 1 ? '' : 's'} of work with no muscle data ${wk.unknown === 1 ? 'is' : 'are'} not counted.</p>` : ''}
+    <div class="chart-legend" style="margin-top:12px"><span><i class="legend-band"></i>${lo}–${hi} sets</span><span><i class="legend-tick"></i>Week before</span></div>
+    <p class="cite" style="margin-top:10px">Counted from the sets you logged. A set counts once for the muscles an exercise trains most and half for the ones that help: a bench set is one set of chest and front delts and half a set of triceps. Muscles that only hold you in place, like your lower back in a squat or your upper back in a deadlift, are not counted, and nor are sets under RPE 5 or missed attempts. The shaded band is the book's starting range of 10–20 hard sets a week for each muscle (p. 81): a place to start and adjust from, not a limit. Tap a muscle to see where its sets came from.</p>
   </div>`;
 }
 
@@ -1112,6 +1724,16 @@ function mount(root, ctx) {
   $$('[data-weigh]', root).forEach((b) => b.onclick = () => openWeighIn(ctx, b.dataset.weigh));
   $$('[data-weighall]', root).forEach((b) => b.onclick = () => { showAllWeights = true; ctx.refresh(); });
   $$('[data-bodyrange]', root).forEach((b) => b.onclick = () => { bodyRange = b.dataset.bodyrange; ctx.refresh(); });
+  $$('[data-goal]', root).forEach((b) => b.onclick = () => openGoal(ctx));
+  $$('[data-waist]', root).forEach((b) => b.onclick = () => openWaist(ctx, null));
+  $$('[data-waistedit]', root).forEach((b) => b.onclick = () => openWaist(ctx, b.dataset.waistedit));
+  $$('[data-waistall]', root).forEach((b) => b.onclick = () => { showAllWaist = true; ctx.refresh(); });
+  // The photo store is read once, after the Body tab first draws; the card redraws when it lands.
+  if ($('[data-photos]', root) && !photoCache) readPhotos().then(() => ctx.refresh());
+  $$('[data-photoadd]', root).forEach((b) => b.onclick = () => openPhotoAdd(ctx));
+  $$('[data-photo]', root).forEach((b) => b.onclick = () => openPhoto(ctx, b.dataset.photo));
+  $$('[data-photoall]', root).forEach((b) => b.onclick = () => { showAllPhotos = true; ctx.refresh(); });
+  $$('[data-photocompare]', root).forEach((b) => b.onclick = () => openCompare(ctx));
 
   $$('[data-calnav]', root).forEach((b) => b.onclick = () => {
     const [y, m] = (calMonth || todayISO().slice(0, 7)).split('-').map(Number);
@@ -1120,6 +1742,13 @@ function mount(root, ctx) {
     ctx.refresh();
   });
   $$('[data-calday]', root).forEach((b) => b.onclick = () => openDay(ctx, b.dataset.calday));
+
+  $$('[data-mweek]', root).forEach((b) => b.onclick = () => {
+    const from = muscleWeekStart || thisWeek();
+    const next = shiftWeek(from, Number(b.dataset.mweek));
+    muscleWeekStart = next >= thisWeek() ? null : next;
+    ctx.refresh();
+  });
 }
 
 export default { id: 'progress', render: view, mount };

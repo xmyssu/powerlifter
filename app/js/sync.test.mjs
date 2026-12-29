@@ -57,9 +57,23 @@ const SQUAT = 'back-squat-low-bar';
 const BENCH = 'bench-press';
 
 /** A completed session: three squat sets, one bench set logged without an RPE. */
+/**
+ * Set times through a session as a lifter logs them: the squat sets a few
+ * minutes apart after the warm-ups, the bench set near the end, then Finish ten
+ * minutes later. Within the gap `sessiontime.js` allows, so Finish stands.
+ */
+const SET_MINUTES = [[15, 20, 25], [55]];
+function stamp(ses) {
+  const t0 = new Date(ses.startedAt).getTime();
+  ses.entries.forEach((e, i) => e.sets.forEach((x, j) => {
+    x.ts = x.done && SET_MINUTES[i]?.[j] != null ? new Date(t0 + SET_MINUTES[i][j] * 60e3).toISOString() : null;
+  }));
+  return ses;
+}
+
 function session(id, date, load, units = 'kg') {
   const startedAt = `${date}T17:00:00.000Z`;
-  return {
+  return stamp({
     id, date, startedAt,
     endedAt: new Date(new Date(startedAt).getTime() + 65 * 60e3).toISOString(),
     status: 'done', templateId: 'intermediatePL', units,
@@ -84,7 +98,7 @@ function session(id, date, load, units = 'kg') {
       },
     ],
     sessionRPE: 4, notes: 'Slept badly, still moved fine.', readiness: null,
-  };
+  });
 }
 
 /** The same session, but every prescribed set logged at the prescribed reps. */
@@ -125,6 +139,7 @@ function trainingDay(id, daysAgo, { day, week = 1, cycle = 1, phase = 'load', te
   const end = new Date(Date.now() - daysAgo * 864e5 - 60e3);
   ses.endedAt = end.toISOString();
   ses.startedAt = new Date(end.getTime() - 65 * 60e3).toISOString();
+  stamp(ses);
   return Object.assign(ses, { day, week, cycle, phase, templateId });
 }
 
@@ -529,6 +544,26 @@ hr('10. What the public dashboard is allowed to see');
   ok(/knee twinges/i.test(JSON.stringify(sent.body)), 'but go in the private Drive snapshot, so they back up');
 }
 
+{
+  // The waist and the bodyweight goal are the lifter's own: the private Drive
+  // backup carries them, nothing anyone else can open does.
+  seed([session('ses_old', '2026-08-10', 140), session('ses_new', '2026-08-15', 147.5)]);
+  store.update((s) => {
+    s.waistLog = [{ date: '2026-08-10', value: 91.7 }, { date: '2026-08-15', value: 91.3 }];
+    s.settings.weightGoal = { phase: 'gain', lo: 0.25, hi: 0.5, since: '2026-08-01' };
+  });
+  sync.enqueueAll();
+  await sync.flush({ force: true });
+  const pubWire = JSON.stringify(sent.body.public);
+  ok(!/waist|91\.7|91\.3/i.test(pubWire), 'the waist never reaches the public file');
+  ok(!/weightGoal|"phase":"gain"/.test(pubWire), 'nor the bodyweight goal');
+  const elsewhere = JSON.stringify({ discord: sent.body.discord, sessions: sent.body.sessions, sets: sent.body.sets, weekly: sent.body.weekly });
+  ok(!/waist|91\.7|weightGoal/i.test(elsewhere), 'nor the Discord cards or the sheet rows');
+  const snap = JSON.parse(sent.body.snapshot);
+  ok(snap.waistLog?.length === 2 && snap.settings?.weightGoal?.phase === 'gain', 'but the private Drive backup keeps both, so a restore brings them back');
+  ok(!/photo/i.test(JSON.stringify(sent.body)), 'and nothing about progress photos goes anywhere: they are not in the state at all');
+}
+
 /* ======================================================================
    11. Pounds must not leak into a kilo file
    ====================================================================== */
@@ -560,19 +595,41 @@ hr('12. Session duration sanity');
   const late = session('ses_late', '2026-08-15', 140);
   // Started in the evening, finished the following afternoon — the lifter went
   // home and tapped Finish the next day. Real, and common enough to matter.
+  // The sets say when it really ended, so it is timed to the last of them.
   late.endedAt = '2026-08-16T14:00:00.000Z';
   seed([late]);
   sync.enqueueAll();
   await sync.flush({ force: true });
 
-  eq(sent.body.sessions[0].minutes, null, 'an implausible duration is reported as unknown, not as fact');
+  eq(sent.body.sessions[0].minutes, 55, 'a Finish tapped the next day is timed to the last set instead');
+  eq(sent.body.public.sessions[0].minutes, 55, 'and the public dashboard says the same');
+  eq(sent.body.discord[0].minutes, 55, 'as does Discord');
+  ok(sent.body.sessions[0].sets > 0, 'while everything else about the session is kept');
+
+  // A session from before set times were kept has nothing to time it to.
+  const old = session('ses_old', '2026-08-15', 140);
+  old.endedAt = '2026-08-16T14:00:00.000Z';
+  for (const e of old.entries) for (const x of e.sets) x.ts = null;
+  seed([old]);
+  sync.enqueueAll();
+  await sync.flush({ force: true });
+  eq(sent.body.sessions[0].minutes, null, 'with no set times, an implausible duration is reported as unknown, not as fact');
   eq(sent.body.public.sessions[0].minutes, null, 'and the public dashboard never sees it either');
   eq(sent.body.discord[0].minutes, null, 'nor does Discord');
-  ok(sent.body.sessions[0].sets > 0, 'while everything else about the session is kept');
+
+  // A correction made days later (a set marked missed from the history) is
+  // not the session's last set.
+  const fixed = session('ses_fixed', '2026-08-15', 140);
+  fixed.entries[0].sets[2].ts = '2026-08-19T09:00:00.000Z';
+  seed([fixed]);
+  sync.enqueueAll();
+  await sync.flush({ force: true });
+  eq(sent.body.sessions[0].minutes, 65, 'a set time after Finish does not move the end');
 
   // The boundary either side, so the clamp is not silently swallowing real ones.
   const long = session('ses_long', '2026-08-15', 140);
   long.endedAt = new Date(new Date(long.startedAt).getTime() + 470 * 60e3).toISOString();
+  long.entries[1].sets[0].ts = new Date(new Date(long.startedAt).getTime() + 465 * 60e3).toISOString();
   seed([long]);
   sync.enqueueAll();
   await sync.flush({ force: true });

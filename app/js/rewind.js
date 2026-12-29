@@ -15,6 +15,7 @@ import { convertLoad } from './rpe.js';
 import { strengthTrend, milestones } from './coach.js';
 import { weighIns } from './body.js';
 import { todayISO } from './store.js';
+import { sessionMinutes } from './sessiontime.js';
 
 export const REWIND_LIFTS = ['squat', 'bench', 'deadlift'];
 
@@ -23,9 +24,6 @@ const TEST_KEYS = { test_squat: 'squat', test_bench: 'bench', test_deadlift: 'de
 
 /** Days that are written to be easy, or that measure rather than train: kept out of "average RPE". */
 const NOT_TRAINING = new Set(['deload', 'test', 'practice', 'meetWeek', 'postMeet', 'painWeek']);
-
-/** Past this, a session is a Finish tapped the next morning, not a workout (as `sync.js` reports it). */
-const MAX_SESSION_MINUTES = 480;
 
 /** Test sessions this close to the first of a group are one test week. */
 const TEST_WEEK_SPAN_DAYS = 14;
@@ -114,10 +112,10 @@ export function rewindFor(state, { year, today = todayISO(), publicView = false 
     const monday = isoOf(n - wd);
     weeks.set(monday, (weeks.get(monday) || 0) + 1);
     if (!biggest || sTon > biggest.tonnage) biggest = { date: ses.date, tonnage: Math.round(sTon), reps: sReps, phase: ses.phase };
-    if (ses.startedAt && ses.endedAt) {
-      const m = Math.round((new Date(ses.endedAt) - new Date(ses.startedAt)) / 60000);
-      if (m > 0 && m <= MAX_SESSION_MINUTES) minutes.push(m);
-    }
+    // Timed as the sync reports it: to the last set when Finish came late,
+    // and not at all past the point where it stops being a workout.
+    const m = sessionMinutes(ses);
+    if (m > 0) minutes.push(m);
   }
 
   const from = done[0].date, last = done[done.length - 1].date;

@@ -364,6 +364,7 @@ textarea.input { min-height: 88px; padding: 12px 14px; line-height: 1.5; resize:
   font-size: .875rem; font-weight: 650; color: var(--text-2);
 }
 .seg__btn[aria-pressed="true"] { background: var(--surface-3); color: var(--text); box-shadow: var(--shadow); }
+.seg__btn[disabled] { opacity: .35; pointer-events: none; }
 .seg--lg .seg__btn { min-height: var(--tap); }
 
 /* ---- theme picker (settings): each tile in its own theme's colours ---- */

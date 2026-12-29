@@ -25,6 +25,7 @@ import { strengthTrend } from './coach.js';
 import { nameOf } from './exercises.js';
 import { weighIns, bodyTrend, addDaysISO } from './body.js';
 import { rewindFor, rewindYears, REWIND_MIN_SESSIONS } from './rewind.js';
+import { sessionMinutes } from './sessiontime.js';
 
 /** Bumped when the payload shape changes in a way the script must know about. */
 export const PROTOCOL = 1;
@@ -429,19 +430,14 @@ function setRows(st, ses) {
 /**
  * Elapsed time, or nothing.
  *
- * Forgetting to tap Finish until the next day is a real and unremarkable thing
- * to do, and it produces a "session" of 600-odd minutes. Left alone that number
- * lands in the public dashboard as fact and wrecks the axis of anything plotting
- * duration, so past the point where it stops being a workout we report nothing
- * rather than something false.
+ * Read through `sessionMinutes`, which times a session to its last set when
+ * Finish came long after it, and reports nothing past the point where a
+ * duration stops being a workout rather than something false. That holds for
+ * sessions closed before the trim existed too, so a Finish forgotten until the
+ * next morning stops landing in the public dashboard as a 600-minute session.
  */
-const MAX_SESSION_MINUTES = 480;
-
 function durationMinutes(ses) {
-  if (!ses.startedAt || !ses.endedAt) return null;
-  const mins = Math.round((new Date(ses.endedAt) - new Date(ses.startedAt)) / 60000);
-  if (!(mins >= 0) || mins > MAX_SESSION_MINUTES) return null;
-  return mins;
+  return sessionMinutes(ses);
 }
 
 function stats(st, ses) {

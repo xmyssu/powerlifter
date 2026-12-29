@@ -10,6 +10,7 @@ import { EMPHASIS, TEMPLATES, INTERMEDIATE_PL, INTERMEDIATE_PL_3DAY, CUT_4DAY, A
 import { optionsForSlot, SLOT_INFO, byId } from '../exercises.js';
 import { todayISO } from '../store.js';
 import * as sync from '../sync.js';
+import { clearPhotos } from '../photos.js';
 import { APP_VERSION, canInstall, promptInstall } from '../app.js';
 
 const LIFTS = [
@@ -173,6 +174,7 @@ function view(ctx) {
         <button class="btn btn--ghost btn--block" data-act="export">${raw(icon('download'))} Export backup</button>
         <button class="btn btn--ghost btn--block" data-act="import">${raw(icon('upload'))} Restore from backup</button>
         ${raw(typeof st.settings.lastBackupAt === 'string' ? `<p class="cite">Last export ${esc(fmtDate(st.settings.lastBackupAt.slice(0, 10)))}.</p>` : '')}
+        <p class="cite">Progress photos are not in a backup or the sync: they stay on this phone. To keep one, open it on the Body tab and save a copy.</p>
       </div>
 
       <div class="stack-sm">
@@ -996,7 +998,7 @@ function mount(root, ctx) {
     reset: async () => {
       const yes = await confirmSheet({
         title: 'Erase everything?',
-        message: 'Your program, every logged session, your maxes and your settings. This cannot be undone and there is no copy anywhere else.',
+        message: 'Your program, every logged session, your maxes, your settings and your progress photos. This cannot be undone and there is no copy anywhere else.',
         confirmLabel: 'Erase it all', danger: true,
       });
       if (!yes) return;
@@ -1006,6 +1008,8 @@ function mount(root, ctx) {
         confirmLabel: 'Yes, erase', danger: true,
       });
       if (!sure) return;
+      // The progress photos live in their own store (photos.js), so they go too.
+      await clearPhotos();
       ctx.store.resetAll();
       location.hash = '#/today';
       location.reload();

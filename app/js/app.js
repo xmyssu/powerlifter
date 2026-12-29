@@ -29,7 +29,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.19.0';
+const APP_VERSION = '1.20.0';
 
 /* ---- routing ---------------------------------------------------------- */
 
@@ -145,6 +145,16 @@ document.addEventListener('store:writefail', () => {
 
 window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
   if (store.getState().profile.theme === 'auto') draw();
+});
+
+// A phone brings the app back from the background rather than opening it
+// fresh, so a page drawn at the gym is still the page on screen hours later.
+// With a session open, draw it again on the way back: Today and the session
+// screen read the clock to ask about a session left open since its last set.
+// Not over a sheet or a box being typed in, for the reason `safeToReload` gives.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || !current || !store.getState().activeSessionId) return;
+  if (safeToReload()) draw();
 });
 
 // keep another tab of the app in sync

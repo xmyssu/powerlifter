@@ -81,6 +81,7 @@ export function defaultState() {
 
     readiness: [],          // [{date, sleep, stress, soreness, motivation, score}]
     bodyweightLog: [],      // [{date, value}]
+    waistLog: [],           // [{date, value}] — cm on a kilo profile, inches on a pound one (body.js)
     coachNotes: [],         // [{id, text, date, by: 'you'|'coach'}] — standing instructions the coach reads
 
     /**
@@ -132,6 +133,12 @@ export function defaultState() {
        * weigh-in every morning the chart says a lot more than it used to.
        */
       publicBodyweight: true,
+      /**
+       * A band for the bodyweight trend, picked by the lifter: { phase, lo, hi,
+       * since }, rates in % of bodyweight a week (body.js `cleanGoal`). None
+       * until they set one: the app shows the trend, it does not pick a rate.
+       */
+      weightGoal: null,
       /** Lifts whose "hasn't moved" notice is snoozed, as { lift: 'YYYY-MM-DD' it may show again }. */
       plateauSnooze: {},
       lastBackupAt: null,
@@ -187,7 +194,7 @@ function reconcile(saved) {
   for (const lift of ['squat', 'bench', 'deadlift']) {
     out.maxes[lift] = { ...base.maxes[lift], ...((saved.maxes || {})[lift] || {}) };
   }
-  for (const k of ['sessions', 'readiness', 'bodyweightLog', 'coachNotes']) {
+  for (const k of ['sessions', 'readiness', 'bodyweightLog', 'waistLog', 'coachNotes']) {
     if (!Array.isArray(out[k])) out[k] = [];
   }
   return out;
@@ -312,7 +319,7 @@ export function importJSON(text, { apply = true } = {}) {
   for (const k of ['profile', 'settings', 'meta', 'maxes']) {
     if (k in parsed && parsed[k] != null && !isPlain(parsed[k])) return { ok: false, error: `The backup's ${k} is malformed.` };
   }
-  for (const k of ['sessions', 'readiness', 'bodyweightLog', 'coachNotes']) {
+  for (const k of ['sessions', 'readiness', 'bodyweightLog', 'waistLog', 'coachNotes']) {
     if (k in parsed && parsed[k] != null && !Array.isArray(parsed[k])) return { ok: false, error: `The backup's ${k} is malformed.` };
   }
   if ((parsed.sessions || []).some((s) => !isPlain(s) || typeof s.id !== 'string' || !Array.isArray(s.entries || []))) {
@@ -326,7 +333,7 @@ export function importJSON(text, { apply = true } = {}) {
   if (apply) {
     const { exportedAt, ...data } = parsed;
     // Arrays of plain records only, so a stray string or null cannot reach a view.
-    for (const k of ['readiness', 'bodyweightLog', 'coachNotes']) {
+    for (const k of ['readiness', 'bodyweightLog', 'waistLog', 'coachNotes']) {
       if (Array.isArray(data[k])) data[k] = data[k].filter(isPlain);
     }
     replaceState({ ...data, sync: { ...state.sync, queue: [] } });

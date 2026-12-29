@@ -2436,14 +2436,17 @@ hr('22. Loading grids');
   eq(store.getState().program.slots.d1_verpull.week1Load, 72, 'and no anchor is written from it');
   {
     const p = pull();
-    eq(p.loadSource, 'lastTime', 'next time it shows what was done instead');
+    eq(p.loadSource, 'target', 'next time it aims from what was done instead');
     eq(p.lastLoad, 72, 'where the lifter finished');
-    eq(p.startLoad, 72, 'pre-filled, so the same machine is one tap');
-    ok(/last time/i.test(p.loadNote), 'and says the weight is theirs to pick', p.loadNote);
+    eq(p.target.from, 72, 'the target is worked out from there');
+    eq(p.target.outcome, 'add', 'and every set got its reps at the RPE, so it is a step up');
+    eq(p.startLoad, 80, 'pre-filled one step up this stack, so the same machine is one tap');
+    ok(/last time/i.test(p.loadNote) && /big step/.test(p.loadNote), 'saying what last time was, and that 8 kg is a big step', p.loadNote);
     const next = startSession(store.getState(), { cycle: 1, week: 1, day: 1, phase: 'load' });
     const e = next.entries.find((x) => x.slotKey === 'd1_verpull');
-    eq(e.plannedLoad, 72, 'the working load starts there');
-    ok(e.sets.every((x) => x.load === 72), 'and so does every set');
+    eq(e.plannedLoad, 80, 'the working load starts there');
+    ok(e.sets.every((x) => x.load === 80), 'and so does every set');
+    eq(e.target?.load, 80, 'the target goes with the session');
     eq(e.prescribedLoad, null, 'but it is still not a prescription');
   }
 
@@ -5233,6 +5236,471 @@ hr('The Rewind: a year, added up');
   ok(!/<img|<script|<b>kg|class=""><script/.test(bad), 'names, units, labels and marks from the file are escaped or dropped');
   ok(/&lt;img src=x/.test(bad), 'the name is shown as the text it is');
   eq(cleanRewind(evil).star, null, 'and a lift that is not a lift is no lift');
+}
+
+/* ======================================================================
+   Hard sets per muscle
+   ====================================================================== */
+hr('Hard sets per muscle, as logged');
+{
+  const { muscleCredit, isHardSet, muscleWeek, weekStartOf, shiftWeek, firstTrainingWeek, targetBand, MUSCLE_GROUPS } = await import('./muscles.js');
+  const { EXERCISES } = await import('./exercises.js');
+
+  // --- what one set counts for -------------------------------------------
+  const bench = muscleCredit('bench-press');
+  eq(bench.chest, 1, 'a bench set is a set of chest');
+  eq(bench.frontDelts, 1, 'and of front delts');
+  eq(bench.triceps, 0.5, 'and half a set of triceps, which help');
+  eq(Object.keys(bench).length, 3, 'and nothing else');
+
+  const row = muscleCredit('barbell-row');
+  eq(row.back, 1, 'a row is one set of back, though lats and retractors both work');
+  eq(row.rearDelts, 0.5, 'half of rear delts');
+  eq(row.biceps, 0.5, 'half of biceps');
+  eq(row.sideDelts, 0.5, 'half of side delts');
+  eq(row.lowerBack, undefined, 'and nothing for a lower back that only holds the position');
+
+  const dl = muscleCredit('deadlift');
+  ok(dl.glutes === 1 && dl.hams === 1 && dl.lowerBack === 1, 'a deadlift is glutes, hamstrings and lower back');
+  eq(dl.back, undefined, 'and not back: the upper back and lats only hold the bar in');
+
+  const squat = muscleCredit('back-squat-low-bar');
+  ok(squat.quads === 1 && squat.glutes === 1, 'a squat is quads and glutes');
+  ok(squat.lowerBack === undefined && squat.back === undefined, 'the braced back counts for nothing');
+
+  const pulldown = muscleCredit('lat-pulldown');
+  ok(pulldown.back === 1 && pulldown.biceps === 1, 'a pulldown is back and biceps');
+  ok(pulldown.chest === 0.5 && pulldown.triceps === 0.5, 'with the chest and triceps helping the shoulder extend (p. 83)');
+
+  eq(Object.keys(muscleCredit('isometric-hold-at-point-of-force-deficit')).length, 0, 'a hold whose muscles depend on the lift counts for none');
+  eq(Object.keys(muscleCredit('no-such-exercise')).length, 0, 'an unknown exercise counts for none');
+
+  // Every catalogue muscle has a home, so a set is never silently lost.
+  const ids = new Set(MUSCLE_GROUPS.map((g) => g.id));
+  const homeless = EXERCISES.filter((e) => e.id !== 'isometric-hold-at-point-of-force-deficit' && !Object.keys(muscleCredit(e.id)).length);
+  eq(homeless.length, 0, 'every exercise but the lift-specific hold credits some muscle', homeless.map((e) => e.id).join(','));
+  ok(EXERCISES.every((e) => Object.keys(muscleCredit(e.id)).every((g) => ids.has(g))), 'and only muscles the card shows');
+
+  // --- which sets count ----------------------------------------------------
+  ok(isHardSet({ done: true, reps: 8, rpe: 8 }), 'a logged set at RPE 8 counts');
+  ok(isHardSet({ done: true, reps: 8, rpe: null }), 'one with no RPE counts: it was done as written');
+  ok(isHardSet({ done: true, reps: 3, rpe: 5 }), 'a technique triple at RPE 5 counts');
+  ok(!isHardSet({ done: true, reps: 5, rpe: 4 }), 'under RPE 5 is too easy to count');
+  ok(!isHardSet({ done: true, reps: 0, rpe: null, failed: true }), 'a missed attempt is not a set');
+  ok(!isHardSet({ done: false, reps: null, rpe: null }), 'nor is a set never logged');
+
+  // --- weeks run Monday to Sunday ---------------------------------------------
+  eq(weekStartOf('2026-12-29'), '2026-12-28', 'a Tuesday belongs to the Monday before');
+  eq(weekStartOf('2026-12-28'), '2026-12-28', 'a Monday starts its own week');
+  eq(weekStartOf('2026-12-27'), '2026-12-21', 'a Sunday ends the week before');
+  eq(weekStartOf('2027-01-03'), '2026-12-28', 'and a week can cross the new year');
+  eq(shiftWeek('2026-12-28', -1), '2026-12-21', 'one week back');
+
+  // --- a week of training ------------------------------------------------------
+  const set = (reps, rpe, extra = {}) => ({ load: 60, reps, rpe, done: true, ts: null, ...extra });
+  const e = (exerciseId, sets) => ({ slotKey: `x_${exerciseId}`, exerciseId, targetSets: sets.length, targetReps: 8, sets });
+  const day = (id, date, entries, status = 'done') => ({ id, date, status, units: 'kg', phase: 'load', cycle: 1, week: 1, day: 1, entries });
+  store.update((s) => {
+    s.sessions = [
+      day('m0', '2026-12-27', [e('bench-press', [set(8, 8), set(8, 8), set(8, 8)])]),   // the Sunday before
+      day('m1', '2026-12-28', [
+        e('bench-press', [set(8, 7), set(8, 8), set(8, 8.5)]),
+        e('barbell-row', [set(8, 8), set(8, 9), { load: 80, reps: 0, rpe: null, done: true, failed: true, ts: null }]),
+      ]),
+      day('m2', '2026-12-30', [
+        e('back-squat-low-bar', [set(5, 8), set(5, 8), set(5, 4)]),
+        e('mystery-machine', [set(10, 8)]),
+      ]),
+      day('m3', '2026-12-31', [e('bench-press', [set(8, 8), { load: 60, reps: null, rpe: null, done: false, ts: null }])]),
+      day('mx', '2027-01-01', [e('bench-press', [set(8, 8)])], 'active'),                 // still running
+      day('m4', '2027-01-04', [e('bench-press', [set(8, 8)])]),                           // the Monday after
+    ];
+  });
+  const wk = muscleWeek(store.getState(), '2026-12-30');
+  eq(wk.start, '2026-12-28', 'any day of the week finds its Monday');
+  eq(wk.sessions, 3, 'three finished sessions fall in it; the running one and the weeks either side do not');
+  eq(wk.hardSets, 4 + 2 + 2 + 1, 'hard sets: no miss, no RPE-4 set, no unlogged set');
+  eq(wk.groups.chest.sets, 4, 'chest: four bench sets');
+  eq(wk.groups.frontDelts.sets, 4, 'front delts: the same four');
+  eq(wk.groups.triceps.sets, 2, 'triceps: half of each');
+  eq(wk.groups.back.sets, 2, 'back: the two rows that went up');
+  eq(wk.groups.biceps.sets, 1, 'biceps: half of each row');
+  eq(wk.groups.quads.sets, 2, 'quads: two squat sets, the RPE-4 one left out');
+  eq(wk.groups.lowerBack.sets, 0, 'no lower back from rows and squats that only brace it');
+  eq(wk.groups.chest.days, 2, 'chest was trained on two days');
+  eq(wk.unknown, 1, 'a set of an exercise with no muscle data is counted as left out');
+  eq(wk.groups.chest.by[0].name, 'Bench Press', 'each muscle says where its sets came from');
+  eq(wk.groups.triceps.by[0].rate, 0.5, 'and at what rate');
+  eq(wk.groups.triceps.by[0].sets, 4, 'from how many sets');
+
+  eq(muscleWeek(store.getState(), '2026-12-21').groups.chest.sets, 3, 'the week before keeps its own count');
+  eq(firstTrainingWeek(store.getState()), '2026-12-21', 'the first week with training in it');
+
+  eq(targetBand(9.5), 'under', 'under ten is under the range');
+  eq(targetBand(10), 'in', 'ten is in it');
+  eq(targetBand(20), 'in', 'so is twenty');
+  eq(targetBand(20.5), 'over', 'and past twenty is over');
+}
+
+/* ======================================================================
+   A goal for the bodyweight trend, and the waist
+   ====================================================================== */
+hr('Bodyweight goal and waist');
+{
+  const { WEIGHT_GOALS, parseRate, cleanGoal, goalVerdict, goalWords, parseWaist, waistIns, logWaist, removeWaist,
+          waistTrend, waistUnit, logWeighIn } = await import('./body.js');
+
+  // --- the goal --------------------------------------------------------------
+  ok(WEIGHT_GOALS.gain.lo === 0.25 && WEIGHT_GOALS.gain.hi === 0.5, 'a gain starts at +0.25 to +0.5% a week');
+  ok(WEIGHT_GOALS.cut.lo === -1 && WEIGHT_GOALS.cut.hi === -0.5, 'a cut at -0.5 to -1%');
+  ok(WEIGHT_GOALS.maintain.lo === -WEIGHT_GOALS.maintain.hi, 'and holding is symmetric about zero');
+  eq(store.defaultState().settings.weightGoal, null, 'and there is no goal until the lifter sets one');
+
+  eq(parseRate('0,25'), 0.25, 'a comma is a decimal point');
+  eq(parseRate('−1'), -1, 'a real minus sign reads');
+  eq(parseRate('+0.5'), 0.5, 'so does a plus');
+  eq(parseRate('3'), null, 'three percent a week is a typo');
+  eq(parseRate('fast'), null, 'and words are not a rate');
+
+  const g = cleanGoal({ phase: 'cut', lo: -0.5, hi: -1, since: '2026-12-01' });
+  ok(g.lo === -1 && g.hi === -0.5, 'a goal typed upside down is put the right way up');
+  eq(g.since, '2026-12-01', 'and keeps the date it was set');
+  eq(cleanGoal({ phase: 'bulk', lo: 0.2, hi: 0.4 }), null, 'an unknown kind of goal is no goal');
+  eq(cleanGoal({ phase: 'gain', lo: 0.2, hi: 9 }), null, 'nor is one out of range');
+  eq(cleanGoal({ phase: 'gain', lo: 0.2, hi: 0.4, since: '<b>' }).since, null, 'and a date that is not a date is dropped');
+  eq(cleanGoal('gain'), null, 'a restored backup with a string for a goal has none');
+
+  const gain = { phase: 'gain', lo: 0.25, hi: 0.5 };
+  eq(goalVerdict(0.3, gain), 'in', 'a +0.3% trend is on a 0.25-0.5% gain');
+  eq(goalVerdict(0.1, gain), 'below', '+0.1% is under it');
+  eq(goalVerdict(0.6, gain), 'above', '+0.6% is over it');
+  eq(goalVerdict(0.25, gain), 'in', 'the edges are inside');
+  eq(goalVerdict(null, gain), null, 'no trend, no verdict');
+  eq(goalVerdict(0.3, null), null, 'no goal, no verdict');
+
+  eq(goalWords(0.1, gain), 'gaining slower than your target', 'too slow a gain says so');
+  eq(goalWords(-0.2, gain), 'losing, while your target is to gain', 'and losing on a gain says that');
+  eq(goalWords(0.7, gain), 'gaining faster than your target', 'too fast a gain says so');
+  const cut = { phase: 'cut', lo: -1, hi: -0.5 };
+  eq(goalWords(-1.4, cut), 'losing faster than your target', 'a crash cut says so');
+  eq(goalWords(-0.2, cut), 'losing slower than your target', 'a slow cut says so');
+  eq(goalWords(0.1, cut), 'gaining, while your target is to lose', 'and gaining on a cut says that');
+  eq(goalWords(-0.7, cut), 'on target', 'on pace is on target');
+  const hold = { phase: 'maintain', lo: -0.15, hi: 0.15 };
+  eq(goalWords(0.3, hold), 'drifting up, past holding steady', 'holding, drifting up');
+  eq(goalWords(-0.3, hold), 'drifting down, past holding steady', 'holding, drifting down');
+
+  // --- the waist ---------------------------------------------------------------
+  eq(waistUnit('kg'), 'cm', 'centimetres beside kilos');
+  eq(waistUnit('lb'), 'in', 'inches beside pounds');
+  eq(parseWaist('91,5', 'kg'), 91.5, 'a waist in centimetres');
+  eq(parseWaist('30', 'kg'), null, 'thirty centimetres is a typo');
+  eq(parseWaist('36', 'lb'), 36, 'a waist in inches');
+  eq(parseWaist('91', 'lb'), 91, 'ninety-one inches is still a waist');
+  eq(parseWaist('130', 'lb'), null, 'but a hundred and thirty is not');
+
+  store.update((s) => {
+    s.profile.units = 'kg';
+    s.bodyweightLog = [];
+    s.waistLog = [];
+    // Five weekly tapes, and a weigh-in every day for the same five weeks.
+    const days = [];
+    for (let d = 0; d <= 28; d++) days.push(addDays('2026-11-30', d));
+    days.forEach((iso, i) => logWeighIn(s, iso, 98 + i * 0.05));
+    [0, 7, 14, 21, 28].forEach((n, i) => logWaist(s, addDays('2026-11-30', n), 92 - i * 0.25));
+    logWaist(s, '2026-12-14', 91.6);   // a second tape the same day replaces the first
+  });
+  function addDays(iso, n) { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  const ws = waistIns(store.getState());
+  eq(ws.length, 5, 'one tape a day, the later one kept');
+  eq(ws.find((w) => w.date === '2026-12-14').value, 91.6, 'the correction is the one kept');
+  const wt = waistTrend(store.getState(), { today: '2026-12-29' });
+  eq(wt.latest.date, '2026-12-28', 'the newest tape');
+  eq(wt.prev.date, '2026-11-30', 'against the one four weeks before');
+  eq(wt.days, 28, 'twenty-eight days apart');
+  near(wt.change, -1, 'the waist came in a centimetre');
+  near(wt.weightChange, 1.25, 'while the 7-day average weight went up 1.25 kg: one morning at the start, a full week at the end');
+
+  const early = waistTrend(store.getState(), { today: '2026-12-08' });
+  eq(early.prev.date, '2026-11-30', 'with only a week of tapes it compares a week');
+  eq(early.days, 7, 'and says so');
+  eq(waistTrend(store.getState(), { today: '2026-12-01' }).change, null, 'one tape has nothing to compare against');
+
+  store.update((s) => { removeWaist(s, '2026-12-28'); });
+  eq(waistIns(store.getState()).length, 4, 'a tape can be deleted');
+
+  // A unit switch carries the waist across, like the weight.
+  store.update((s) => { convertUnits(s, 'lb'); });
+  near(waistIns(store.getState()).find((w) => w.date === '2026-11-30').value, 36.2, 'cm become inches on a switch to pounds', 0.05);
+  store.update((s) => { convertUnits(s, 'kg'); });
+  near(waistIns(store.getState()).find((w) => w.date === '2026-11-30').value, 92, 'and back', 0.15);
+
+  // --- saves and backups ---------------------------------------------------------
+  const old = store.defaultState();
+  delete old.waistLog;
+  delete old.settings.weightGoal;
+  store.replaceState(old);
+  ok(Array.isArray(store.getState().waistLog), 'a save from before the waist gets an empty waist log');
+  eq(store.getState().settings.weightGoal, null, 'and no goal');
+  const bad = store.importJSON(JSON.stringify({ profile: {}, sessions: [], waistLog: 'lots' }), { apply: false });
+  ok(!bad.ok, 'a backup whose waist log is not a list is refused');
+  const res = store.importJSON(JSON.stringify({ profile: {}, sessions: [], waistLog: [{ date: '2026-12-01', value: 90 }, 'junk', null] }));
+  ok(res.ok, 'a backup with a waist log restores');
+  eq(store.getState().waistLog.length, 1, 'keeping the records and dropping anything that is not one');
+}
+
+/* ======================================================================
+   A session left open: timed to its last set
+   ====================================================================== */
+hr('A session left open');
+{
+  const { FINISH_GAP_MINUTES, IDLE_PROMPT_MINUTES, lastSetAt, sessionEnd, sessionMinutes, idleMinutes, gapWords, whenWords } =
+    await import('./sessiontime.js');
+  const T0 = Date.parse('2026-12-21T17:00:00.000Z');
+  const at = (min) => new Date(T0 + min * 60e3).toISOString();
+  const mk = (setMins, endMin) => ({
+    startedAt: at(0), endedAt: endMin == null ? null : at(endMin),
+    entries: [
+      { sets: setMins.map((m) => ({ load: 100, reps: 5, rpe: 8, done: true, ts: m == null ? null : at(m) })) },
+      { sets: [{ load: null, reps: null, rpe: null, done: false, ts: at(500) }] },   // never logged: ignored
+    ],
+  });
+
+  eq(lastSetAt(mk([10, 40, 25], 60)), at(40), 'the last set is the newest logged one, not the last in the list');
+  eq(lastSetAt(mk([null, null], 60)), null, 'no set times, no last set');
+
+  eq(sessionEnd(mk([10, 40, 55], 70)), at(70), 'a Finish fifteen minutes after the last set stands');
+  eq(sessionEnd(mk([10, 40, 55], 55 + FINISH_GAP_MINUTES)), at(55 + FINISH_GAP_MINUTES), 'right at the gap it still stands');
+  eq(sessionEnd(mk([10, 40, 55], 56 + FINISH_GAP_MINUTES)), at(55), 'past it, the session ends at the last set');
+  eq(sessionEnd(mk([10, 40, 55], 60 * 15)), at(55), 'a Finish the next morning is timed to the last set');
+  eq(sessionEnd(mk([null, null], 60 * 15)), at(60 * 15), 'with no set times the tap is all there is');
+  eq(sessionEnd(mk([10, 55, 60 * 30], 70)), at(70), 'a set time after Finish is a later correction, not the end');
+  const skewed = mk([10, 40], 300);
+  skewed.startedAt = at(200);
+  eq(sessionEnd(skewed), at(300), 'a last set before Start is a clock that moved: the tap is trusted');
+  eq(sessionEnd({ startedAt: at(0), endedAt: null, entries: [] }), null, 'an open session has no end');
+
+  eq(sessionMinutes(mk([10, 40, 55], 65)), 65, 'a finished session is Start to Finish');
+  eq(sessionMinutes(mk([10, 40, 55], 60 * 15)), 55, 'a forgotten one is Start to the last set');
+  eq(sessionMinutes(mk([null], 60 * 15)), null, 'and one with nothing to time it to, past eight hours, is unknown');
+  eq(sessionMinutes(mk([10, 40, 460], 470)), 470, 'a genuinely long session is still counted');
+  eq(sessionMinutes({ startedAt: at(0), endedAt: at(-30), entries: [] }), null, 'a negative one is not');
+
+  const open = mk([10, 40, 55], null);
+  eq(idleMinutes(open, T0 + 145 * 60e3), 90, 'idle time runs from the last set');
+  eq(idleMinutes({ startedAt: at(0), entries: [] }, T0 + 30 * 60e3), 30, 'or from Start when nothing is logged');
+  eq(idleMinutes({ entries: [] }, T0), null, 'nothing to measure from, no idle time');
+  ok(IDLE_PROMPT_MINUTES >= 60, 'the open-session prompt waits well past a long rest');
+
+  eq(gapWords(45), '45 min', 'minutes under an hour');
+  eq(gapWords(125), '2 h 5 min', 'hours and minutes');
+  eq(gapWords(180), '3 h', 'whole hours');
+  eq(gapWords(3 * 1440 + 100), '3 days', 'days past two');
+
+  const local = (y, mo, d, h, mi) => new Date(y, mo - 1, d, h, mi).getTime();
+  eq(whenWords(local(2026, 12, 21, 19, 42), local(2026, 12, 21, 22, 0)), 'at 19:42', 'the same day by the clock');
+  eq(whenWords(local(2026, 12, 21, 19, 42), local(2026, 12, 22, 7, 5)), 'yesterday at 19:42', 'the evening before');
+  eq(whenWords(local(2026, 12, 19, 9, 5), local(2026, 12, 22, 7, 5)), 'on 19 Dec at 09:05', 'and further back, with the date');
+
+  // Closing a session through the engine.
+  const before = JSON.stringify(store.getState());
+  const now = Date.now();
+  const mkLive = (id, lastAgoMin) => {
+    const ses = mk([0, 0, 0], null);
+    ses.id = id; ses.status = 'active'; ses.phase = 'test'; ses.date = store.todayISO();
+    ses.startedAt = new Date(now - (lastAgoMin + 50) * 60e3).toISOString();
+    ses.entries[0].sets.forEach((x, i) => { x.ts = new Date(now - (lastAgoMin + 20 - i * 10) * 60e3).toISOString(); });
+    ses.entries = [ses.entries[0]];
+    ses.entries[0].slotKey = 'test_squat';
+    return ses;
+  };
+  const late = mkLive('ses_late_finish', 180);
+  const prompt = mkLive('ses_prompt_finish', 5);
+  store.update((s) => { s.sessions.push(late, prompt); });
+  let lateNotes = [], promptNotes = [];
+  store.update((s) => { lateNotes = completeSession(s, 'ses_late_finish').notes; });
+  store.update((s) => { promptNotes = completeSession(s, 'ses_prompt_finish').notes; });
+  const lateDone = store.getState().sessions.find((x) => x.id === 'ses_late_finish');
+  const promptDone = store.getState().sessions.find((x) => x.id === 'ses_prompt_finish');
+  eq(lateDone.endedAt, late.entries[0].sets[2].ts, 'a session finished three hours after its last set ends at that set');
+  const timed = lateNotes.find((n) => n.kind === 'timed');
+  ok(!!timed, 'and the summary says it was timed to the last set');
+  ok(timed && /3 h/.test(timed.text) && /50 minutes/.test(timed.text), 'naming the gap and the time it was given', timed?.text);
+  ok(Math.abs(Date.parse(promptDone.endedAt) - Date.now()) < 5000, 'a session finished five minutes after its last set ends at Finish');
+  ok(!promptNotes.some((n) => n.kind === 'timed'), 'with nothing to say about it');
+  store.replaceState(JSON.parse(before));
+}
+
+/* ======================================================================
+   Accessories: a weight to aim for, by double progression
+   ====================================================================== */
+hr('Accessory targets');
+{
+  const { accessoryTarget, failureRun } = await import('./program.js');
+  /** Equal as JSON: for the pairs and records this section compares. */
+  const same = (a, b, label) => ok(JSON.stringify(a) === JSON.stringify(b), label, `got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+  const today = store.todayISO();
+  const PULL = 'lat-pulldown';
+  let n = 0;
+  /** A finished pulldown session `ago` days back: [[load, reps, rpe], ...] at `reps` x RPE `rpe` asked. */
+  const pulldown = (ago, reps, sets, { rpe = 7, phase = 'load', failedAt = null } = {}) => ({
+    id: `acc_${++n}`, date: isoPlusDays(today, -ago), status: 'done', phase, units: 'kg',
+    templateId: 'advanced-pl-accumulation', cycle: 1, week: 1, day: 1,
+    startedAt: `${isoPlusDays(today, -ago)}T17:00:00.000Z`, endedAt: `${isoPlusDays(today, -ago)}T18:10:00.000Z`,
+    entries: [{
+      slotKey: 'a1_verpull', exerciseId: PULL, targetSets: sets.length, targetReps: reps, targetRPE: rpe,
+      plannedLoad: null, prescribedLoad: null,
+      sets: sets.map(([load, r, setRPE], i) => ({ load, reps: i === failedAt ? 0 : r, rpe: i === failedAt ? null : setRPE,
+                                                 done: true, failed: i === failedAt || undefined, ts: null })),
+    }],
+  });
+  const fresh = (sessions, loading = null) => {
+    store.update((s) => {
+      Object.assign(s, store.defaultState());
+      s.onboarded = true;
+      s.program = buildProgram({ templateId: 'advanced-pl-accumulation', choices: { a1_verpull: PULL } });
+      s.sessions = sessions;
+      if (loading) s.profile.loading[PULL] = loading;
+    });
+  };
+  const aim = (reps, { sets = 3, targetRPE = 7 } = {}) => {
+    const st = store.getState();
+    return accessoryTarget(st, { exId: PULL, loadOpts: loadOptsFor(st, PULL), sets, reps, targetRPE });
+  };
+  const ten = (load, rpes = [7, 7, 7.5]) => rpes.map((r) => [load, 10, r]);
+
+  fresh([]);
+  eq(aim(10), null, 'nothing logged, no target');
+  fresh([pulldown(50, 10, ten(72.5))]);
+  eq(aim(10), null, 'nor from a session more than six weeks back');
+
+  fresh([pulldown(7, 10, ten(72.5, [7, 7.5, 8]))]);
+  let t = aim(10);
+  eq(t.outcome, 'add', 'every set got its ten, none past RPE 8: a step up');
+  eq(t.from, 72.5, 'from the weight every set reached');
+  eq(t.load, 75, 'one plate step');
+  ok(/^Last time: 72\.5 × 10, 10, 10, the hardest at RPE 8\./.test(t.why), 'saying what last time was', t.why);
+
+  fresh([pulldown(7, 10, [[72.5, 10, 7], [72.5, 10, 7.5], [72.5, 9, 8]])]);
+  t = aim(10);
+  eq(t.outcome, 'hold', 'a set short of its reps: the same weight again');
+  same([t.load, t.reason], [72.5, 'short'], 'at 72.5, for being short');
+  ok(/short of 3 × 10/.test(t.why), 'and says so', t.why);
+
+  fresh([pulldown(7, 10, ten(72.5, [8, 8.5, 9]))]);
+  t = aim(10);
+  same([t.outcome, t.reason], ['hold', 'hot'], 'every rep made but past RPE 8 against a 7: hold');
+  ok(/past the RPE 7 asked for/.test(t.why) && /RPE 8 or easier/.test(t.why), 'naming the RPE it ran to and the one that moves it on', t.why);
+
+  // Dec 28, as logged: heavier first set, the third a rep short at failure.
+  fresh([pulldown(1, 10, [[80, 10, 8.5], [72, 10, 8.5], [72, 9, 10]])]);
+  t = aim(9);
+  same([t.outcome, t.load], ['hold', 72], 'the real Monday: 72 again for nines, where the sets finished');
+  ok(/short of 3 × 10 and past the RPE 7 asked for/.test(t.why) && /a rep fewer/.test(t.why), 'short and hot, with the dropped rep as the room', t.why);
+
+  fresh([pulldown(7, 10, [[80, 10, 7], [72.5, 10, 7], [72.5, 10, 7.5]])]);
+  same([aim(10).from, aim(10).load], [72.5, 75], 'a heavier first set: the three tens were at 72.5, so 75 next');
+  fresh([pulldown(7, 10, [...ten(72.5), [60, 10, 6]])]);
+  eq(aim(10).load, 75, 'a lighter extra set after them does not drag the weight down');
+
+  // The wave: a rep fewer at the same RPE.
+  fresh([pulldown(7, 10, ten(72.5))]);
+  t = aim(9);
+  same([t.outcome, t.load], ['add', 75], 'a rep fewer is worth about 3 kg at 72.5, more than half a 2.5 step: 75');
+  ok(/RPE table puts at about 75/.test(t.why), 'and says what the rep is worth', t.why);
+  fresh([pulldown(7, 10, ten(72))], { mode: 'stack', start: 8, step: 8 });
+  t = aim(9);
+  same([t.outcome, t.reason, t.load], ['hold', 'step', 72], 'on a stack stepping in 8s the rep is not worth the pin: hold');
+  ok(/less than the step to 80/.test(t.why), 'saying why', t.why);
+
+  // The wave starting again: compared with the last session at those reps.
+  fresh([pulldown(28, 10, ten(72.5)), pulldown(21, 9, [[75, 9, 7], [75, 9, 7], [75, 9, 7]]), pulldown(14, 8, [[77.5, 8, 7], [77.5, 8, 7.5], [77.5, 8, 7.5]]),
+         pulldown(7, 8, [[60, 8, 5], [60, 8, 5]], { phase: 'deload' })]);
+  t = aim(10);
+  eq(t.basisDate, isoPlusDays(today, -28), 'a new wave at ten reps reads the last tens, not last week\'s eights or the deload');
+  eq(t.load, 75, 'and goes a step past them');
+  fresh([pulldown(14, 8, ten(77.5).map(([l, , r]) => [l, 8, r]))]);
+  eq(aim(10), null, 'more reps than anything recent: no target, the card says start from last time');
+
+  // Equipment the app has not been told about.
+  fresh([pulldown(7, 10, ten(72))]);
+  t = aim(10);
+  eq(t.load, 74.5, '72 is no plate weight, so a step is 2.5 more, not 72.5');
+  ok(/If your machine steps differently/.test(t.why), 'and the card says the machine may step otherwise', t.why);
+  const pullRecord = () => liftRecord(store.getState(), 'a1_verpull', { exerciseId: PULL, sets: 3, reps: 10 });
+  eq(pullRecord().next, 74.5, 'the next PR beside it steps the same way: 74.5, not 72.5');
+  fresh([pulldown(7, 10, [[72, 10, 7], [72, 10, 7], [72, 9, 9]])]);
+  same([aim(10).load, pullRecord().pr, pullRecord().next], [72, null, null], 'a set short: aim for 72 again, and no 3 × 10 on record to beat');
+  fresh([pulldown(7, 10, ten(72))], { mode: 'stack', start: 8, step: 8 });
+  same([aim(10).load, pullRecord().next], [80, 80], 'on a stack it has been told about, both go to the next pin');
+
+  // On a deload, and on the cards.
+  fresh([pulldown(7, 10, ten(72.5))]);
+  const slotOn = (pos) => resolveDay(store.getState(), pos).slots.find((x) => x.slotKey === 'a1_verpull');
+  const card = slotOn({ cycle: 1, week: 1, day: 1, phase: 'load' });
+  eq(card.target?.load, 75, 'the card carries the target');
+  eq(card.startLoad, 75, 'and fills the load box with it');
+  eq(card.loadSource, 'target', 'saying where it came from');
+  eq(card.plannedLoad, null, 'never as a prescribed weight');
+  eq(slotOn({ cycle: 1, week: 4, day: 1, phase: 'deload' }).target, null, 'a deload gets no target');
+
+  const ses = startSession(store.getState(), { cycle: 1, week: 1, day: 1, phase: 'load' });
+  const entry = ses.entries.find((e) => e.slotKey === 'a1_verpull');
+  same([entry.target?.load, entry.targetFor, entry.prescribedLoad], [75, PULL, null], 'the session keeps the target, for this exercise, unprescribed');
+  ok(entry.sets.every((x) => x.load === 75), 'with every set filled with it');
+
+  // A swap to an exercise with its own past brings that exercise's target.
+  store.update((s) => {
+    s.sessions.push({ ...pulldown(5, 10, ten(40)), id: 'acc_row' });
+    s.sessions[s.sessions.length - 1].entries[0].exerciseId = 'chest-supported-row';
+    const live = { ...ses, status: 'active' };
+    live.entries = live.entries.map((e) => (e.slotKey === 'a1_verpull' ? { ...e, exerciseId: 'chest-supported-row' } : e));
+    s.sessions.push(live);
+    s.activeSessionId = live.id;
+  });
+  store.update((s) => { syncSuggestedLoads(s, s.sessions.find((x) => x.id === ses.id)); });
+  const swapped = store.getState().sessions.find((x) => x.id === ses.id).entries.find((e) => e.slotKey === 'a1_verpull');
+  same([swapped.targetFor, swapped.target?.load], ['chest-supported-row', 42.5], 'a swap is retargeted from the new exercise\'s own sessions');
+  ok(swapped.sets.every((x) => x.load === 42.5), 'and its untouched sets follow');
+  store.update((s) => { s.sessions.find((x) => x.id === ses.id).entries.find((e) => e.slotKey === 'a1_verpull').sets[0].load = 45; });
+  store.update((s) => { syncSuggestedLoads(s, s.sessions.find((x) => x.id === ses.id)); });
+  eq(store.getState().sessions.find((x) => x.id === ses.id).entries.find((e) => e.slotKey === 'a1_verpull').sets[0].load, 45,
+    'after that, a weight typed into the box stays put');
+
+  // Failure, again and again.
+  fresh([pulldown(21, 10, ten(72.5)), pulldown(14, 9, [[75, 9, 8], [75, 9, 9], [75, 9, 10]]), pulldown(7, 8, [[77.5, 8, 9]], { failedAt: 0 })]);
+  same(failureRun(store.getState(), PULL), { of: 3, failed: 2 }, 'a set at RPE 10 and a missed rep: two of the last three went to failure');
+  const warned = slotOn({ cycle: 1, week: 1, day: 1, phase: 'load' });
+  ok(/^2 of your last 3 Lat Pulldown sessions went to failure$/.test(warned.failureNote?.title || ''), 'the card says so', warned.failureNote?.title);
+  ok(/RPE 7, about 3 reps short of failure/.test(warned.failureNote?.text || ''), 'against what the program asks', warned.failureNote?.text);
+  fresh([pulldown(21, 10, ten(72.5)), pulldown(14, 9, [[75, 9, 8], [75, 9, 9], [75, 9, 10]]), pulldown(7, 8, ten(77.5).map(([l, , r]) => [l, 8, r]))]);
+  eq(slotOn({ cycle: 1, week: 1, day: 1, phase: 'load' }).failureNote, null, 'once in three is not a habit');
+  fresh([pulldown(14, 9, [[75, 9, 10]]), pulldown(7, 8, [[77.5, 7, 9.5]]), pulldown(3, 8, [[60, 8, 10]], { phase: 'deload' })]);
+  same(failureRun(store.getState(), PULL), { of: 2, failed: 2 }, 'a deload is not counted either way');
+}
+
+/* ======================================================================
+   Progress photos: the parts that are not a browser
+   ====================================================================== */
+hr('Progress photos');
+{
+  const { POSES, PHOTO_EVERY_DAYS, photoId, photoDays, daysSincePhotos, comparePair } = await import('./photos.js');
+  const same = (a, b, label) => ok(JSON.stringify(a) === JSON.stringify(b), label, `got ${JSON.stringify(a)}, want ${JSON.stringify(b)}`);
+  const ph = (date, pose) => ({ id: photoId(date, pose), date, pose });
+  const list = [ph('2026-11-02', 'front'), ph('2026-11-02', 'side'), ph('2026-11-30', 'front'), ph('2026-11-30', 'back'),
+                ph('2026-12-28', 'front'), ph('2026-12-28', 'front'), { date: 'soon', pose: 'front' }, ph('2026-12-01', 'hands')];
+  eq(POSES.map((p) => p.id).join(','), 'front,side,back', 'three poses, in that order');
+  eq(photoId('2026-12-28', 'side'), 'ph_2026-12-28_side', 'one key per pose per day, so a retake replaces');
+  const days = photoDays(list);
+  eq(days.map((d) => d.date).join(','), '2026-12-28,2026-11-30,2026-11-02', 'grouped by day, newest first, junk left out');
+  eq(days[0].count, 1, 'the same pose twice on a day is one photo');
+  ok(days[1].poses.front && days[1].poses.back && !days[1].poses.side, 'each day knows which poses it has');
+  eq(daysSincePhotos(list, '2026-12-29'), 1, 'a day since the last ones');
+  eq(daysSincePhotos([], '2026-12-29'), null, 'none taken, nothing to count from');
+  eq(PHOTO_EVERY_DAYS, 28, 'and about a month between sets');
+  same(comparePair(list, 'front'), { from: '2026-11-02', to: '2026-12-28' }, 'front compares its first day with its latest');
+  eq(comparePair(list, 'side'), null, 'one side photo has nothing to compare against');
+  same(comparePair(list, 'back'), null, 'nor does one back photo');
 }
 
 /* ======================================================================

@@ -17,6 +17,7 @@ import { e1RM, loadFor, roundToLoadable, pctOf1RM, normalizeRPE, convertLoad, lo
          loadStep, gridFloor, isLadder, rpeFor, fmtLoadBare, fmtRPE, RPE_TOLERANCE, PLATE_PRESETS,
          KG_PER_LB, parseNum, RPE_MIN, RPE_MAX } from './rpe.js';
 import { todayISO, uid } from './store.js';
+import { sessionEnd, sessionMinutes, gapWords, whenWords } from './sessiontime.js';
 import { fmtDate } from './ui.js';
 
 /* ---- construction ----------------------------------------------------- */
@@ -821,6 +822,20 @@ export function nextLoadAbove(load, loadOpts = {}) {
   return next > load + 1e-9 ? next : plus;
 }
 
+/**
+ * The next weight up from one the lifter picked for themselves, on a slot the
+ * app gives no weight (`lastTimeSlot`). On the grid it is the next loadable
+ * weight. Off it, the weight came from a machine or a dumbbell rack the app has
+ * not been told about (Settings › Equipment), so rounding onto the grid means
+ * nothing: 72 on a stack would come out "a step up" at 72.5. One step more
+ * instead, and `onGrid` false so a card can say the machine may step otherwise.
+ */
+export function stepAbove(load, loadOpts = {}) {
+  if (!(load > 0)) return { next: null, onGrid: true };
+  const onGrid = isLadder(loadOpts?.loading) || Math.abs(roundToLoadable(load, loadOpts) - load) < 1e-6;
+  return { onGrid, next: onGrid ? nextLoadAbove(load, loadOpts) : +(load + (loadStep(loadOpts) || 2.5)).toFixed(3) };
+}
+
 /** The mean RPE a session's sets were logged at, or null when none were. */
 function meanRPE(sets) {
   const r = sets.map((x) => x.rpe).filter((x) => x != null);
@@ -886,7 +901,15 @@ export function liftRecord(state, slotKey, { exerciseId = null, sets = null, rep
       if (heavier || easier) pr = h;
     }
   }
-  return { rows, pr, next: pr ? nextLoadAbove(pr.scheme.load, loadOptsFor(state, ex)) : null };
+  // A competition lift's next weight is the next one the plates make; an off-grid
+  // record there is a unit conversion, and the grid is right about it. Anything
+  // else steps up the way its weight to aim for does (`stepAbove`), so the card
+  // never says "aim for 72" beside a next PR of 72.5 on a machine that has no 72.5.
+  const opts = loadOptsFor(state, ex);
+  const next = !pr ? null
+    : isCompetitionSlot(slotContext(state, slotKey)?.slot) ? nextLoadAbove(pr.scheme.load, opts)
+    : stepAbove(pr.scheme.load, opts).next;
+  return { rows, pr, next };
 }
 
 /**
@@ -3233,6 +3256,162 @@ function variationSuggestion(state, { slot, exId, ex, loadOpts, reps, targetRPE 
   return load > 0 ? { load, est } : null;
 }
 
+/* ---- accessory targets ------------------------------------------------ */
+
+/** How far back a session of an accessory still says what to load on it today. */
+const TARGET_LOOKBACK_DAYS = 42;
+/** A step up bigger than this share of the weight gets a word on the card. */
+const BIG_STEP = 0.06;
+/** Sessions that rest, measure or change the reps: never a basis for a target, nor a failure run. */
+const NOT_WORK = new Set(['deload', 'painWeek', 'test', 'practice', 'meetWeek', 'postMeet']);
+
+/** "72 × 10, 10, 9", or "80 × 10, 72 × 10, 72 × 9" when the weights differ. */
+function setsWords(sets) {
+  const same = sets.every((x) => x.load === sets[0].load);
+  return same
+    ? `${fmtLoadBare(sets[0].load)} × ${sets.map((x) => x.reps).join(', ')}`
+    : sets.map((x) => `${fmtLoadBare(x.load)} × ${x.reps}`).join(', ');
+}
+
+/**
+ * A weight to aim for on an accessory: double progression on the program's reps.
+ *
+ * The sets, reps and RPE are the program's. The weight is the lifter's, from
+ * their own last session of this exercise, because a number carried from one
+ * machine to the next means nothing (`lastTimeSlot`). The rule is the old one
+ * for this kind of work, with W the weight they finished on last time:
+ *
+ *   - every set got its reps at W or more, and none ran past the RPE asked for
+ *     by more than the cards' usual point of slack: one step up from W;
+ *   - otherwise: W again, until they do.
+ *
+ * On a rep wave the reps come down one a week at the same RPE (the advanced
+ * blocks go 10, 9, 8). A rep fewer at the same weight is easier, so the step up
+ * is taken only when the RPE table says the dropped rep is worth at least half
+ * of it, which on a 2.5 kg plate it is and on a 7 kg pin it is not. When the
+ * wave starts again at more reps, the comparison is with the last session at
+ * those reps, the same week of the wave before, if it is within six weeks.
+ * More reps than any recent session, or nothing recent at all, and there is
+ * no target: the card says start from last time, as it always has.
+ *
+ * The target fills the load box and leads the card. It is never written to the
+ * session as `prescribedLoad`, so lifting something else is not a short session
+ * and can never count towards a stall.
+ */
+export function accessoryTarget(state, { exId, loadOpts = {}, sets, reps, targetRPE = null, rpeMax = null }) {
+  if (!exId || !(reps > 0) || !(sets > 0)) return null;
+  const work = exerciseHistory(state, exId).filter((h) => !NOT_WORK.has(h.phase) && h.targetReps > 0
+    && h.sets?.length && -daysUntil(h.date) <= TARGET_LOOKBACK_DAYS);
+  if (!work.length) return null;
+  const latest = work[work.length - 1];
+  let basis = latest.targetReps >= reps ? latest : null;
+  for (let i = work.length - 1; !basis && i >= 0; i--) if (work[i].targetReps === reps) basis = work[i];
+  if (!basis) return null;
+
+  // Made: today's number of sets got their reps last time. W is then the
+  // weight that many sets reached, the way a record reads a session
+  // (`schemeOf`): 80, 72, 72 for ten each is three tens at 72, and a lighter
+  // extra set after them does not drag it down. Not made, W is where they
+  // finished, the weight they would start from now (`lastLoadOf`).
+  const full = basis.sets.filter((x) => x.reps >= basis.targetReps).map((x) => x.load).sort((a, b) => b - a);
+  const made = full.length >= sets;
+  const W = made ? full[sets - 1] : lastLoadOf(basis);
+  if (!(W > 0)) return null;
+  const asked = basis.targetRPE ?? targetRPE;
+  const limit = rpeMax ?? (asked != null ? asked + CARD_RPE_SLACK : null);
+  const rpes = basis.sets.map((x) => x.rpe).filter((x) => x != null);
+  const peak = rpes.length ? Math.max(...rpes) : null;
+  const hot = limit != null && peak != null && peak > limit;
+  const fewer = basis.targetReps > reps;
+  // Off the grid, a step more than W rather than W rounded onto it, and the
+  // card says the machine may step differently (`stepAbove`).
+  const { onGrid, next } = stepAbove(W, loadOpts);
+  const rpeToday = targetRPE ?? asked ?? 8;
+
+  let outcome = made && !hot && next > W ? 'add' : 'hold';
+  let worth = null;
+  if (outcome === 'add' && fewer) {
+    // What the dropped reps are worth at today's RPE, in weight.
+    worth = W * (pctOf1RM(reps, rpeToday) / pctOf1RM(basis.targetReps, rpeToday)) - W;
+    if (worth < (next - W) / 2) outcome = 'hold';
+  }
+  const load = outcome === 'add' ? next : W;
+
+  const unit = state.profile?.units || 'kg';
+  const last = `Last time: ${setsWords(basis.sets)}${peak != null ? `, the hardest at RPE ${fmtRPE(peak)}` : ''}.`;
+  const easyBy = limit != null ? ` at RPE ${fmtRPE(limit)} or easier` : '';
+  let why;
+  if (outcome === 'add') {
+    why = fewer
+      ? `${last} Every set got its ${basis.targetReps}. Today is ${basis.targetReps - reps === 1 ? 'a rep' : `${basis.targetReps - reps} reps`} fewer at the same RPE, which the RPE table puts at about ${fmtLoadBare(Math.round((W + worth) * 2) / 2)}, so the weight goes up a step to ${fmtLoadBare(load)}.`
+      : `${last} Every set got its ${basis.targetReps}, so today goes up a step to ${fmtLoadBare(load)}. It goes up again when all ${sets} sets get their ${reps}${easyBy}; until then it stays.`;
+    const jump = (load - W) / W;
+    if (!onGrid) {
+      why += ` If your machine steps differently, take the next weight it has above ${fmtLoadBare(W)}.`;
+    } else if (jump > BIG_STEP) {
+      why += ` That is a big step on this ${isLadder(loadOpts?.loading) ? 'stack' : 'equipment'} (+${Math.round(jump * 100)}%), so the last set may come up short. If it does, stay at ${fmtLoadBare(load)} until it does not.`;
+    }
+  } else if (made && !hot) {
+    // A rep fewer, but the step up is more than the rep is worth.
+    why = `${last} Every set got its ${basis.targetReps}. A rep fewer is worth about ${fmtLoadBare(Math.max(0.5, Math.round(worth * 2) / 2))} ${unit}, less than the step to ${fmtLoadBare(next)}, so the weight stays at ${fmtLoadBare(W)} and the sets should feel easier.`;
+  } else {
+    const shortBy = !made ? `short of ${sets} × ${basis.targetReps}` : null;
+    const hotBy = hot ? `past the RPE ${fmtRPE(asked ?? limit)} asked for` : null;
+    why = `${last.slice(0, -1)}: ${[shortBy, hotBy].filter(Boolean).join(' and ')}. The weight stays at ${fmtLoadBare(W)} until every set gets its reps${easyBy}, then it goes up a step.`
+      + (fewer ? ` Today is ${basis.targetReps - reps === 1 ? 'a rep' : `${basis.targetReps - reps} reps`} fewer, which leaves room for that.` : '');
+  }
+
+  return {
+    exerciseId: exId,
+    load,
+    from: W,
+    sets,
+    reps,
+    outcome,
+    reason: outcome === 'add' ? 'made' : !made ? 'short' : hot ? 'hot' : 'step',
+    basisDate: basis.date,
+    basisReps: basis.targetReps,
+    why,
+  };
+}
+
+/**
+ * How many of the last three working sessions of an exercise went to failure.
+ *
+ * Failure as a log shows it: a missed rep, a set at RPE 9.5 or more, or a set
+ * short of its reps at RPE 9 or more. Read off the raw sessions rather than
+ * `exerciseHistory`, which drops missed attempts, the plainest failure there is.
+ */
+export function failureRun(state, exId) {
+  const done = (state.sessions || [])
+    .filter((s) => s.status === 'done' && !NOT_WORK.has(s.phase))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : String(a.startedAt || '').localeCompare(String(b.startedAt || ''))));
+  const runs = [];
+  for (let i = done.length - 1; i >= 0 && runs.length < 3; i--) {
+    const e = (done[i].entries || []).find((x) => x.exerciseId === exId && (x.sets || []).some((y) => y.done));
+    if (!e) continue;
+    runs.push(e.sets.some((x) => x.done && (x.failed || x.rpe >= 9.5 || (e.targetReps > 0 && x.reps < e.targetReps && x.rpe >= 9))));
+  }
+  return { of: runs.length, failed: runs.filter(Boolean).length };
+}
+
+/** A word on the card when an accessory keeps going to failure that the program does not ask for. */
+function failureNote(state, { exId, ex, targetRPE, rpeMax }) {
+  const asked = rpeMax ?? targetRPE;
+  if (!exId || asked == null || asked > 8) return null;
+  const run = failureRun(state, exId);
+  if (run.failed < 2) return null;
+  const name = ex?.short || ex?.name || 'this exercise';
+  const left = Math.round(10 - asked);
+  return {
+    title: run.failed === run.of
+      ? `Your last ${run.of} ${name} sessions all went to failure`
+      : `${run.failed} of your last ${run.of} ${name} sessions went to failure`,
+    text: `A missed rep, or a set at RPE 9.5 or more. The program asks for RPE ${fmtRPE(asked)}, about ${left} rep${left === 1 ? '' : 's'} short of failure. `
+      + 'Take a little weight off and stop the sets there: the reps left in the tank are recovery the squat, bench and deadlift get back.',
+  };
+}
+
 /**
  * A slot with no prescribed weight: every variation, accessory and isolation
  * slot. It keeps its sets, its reps and the RPE to aim for, and beside them is
@@ -3257,16 +3436,24 @@ function lastTimeSlot(state, { slot, i, exId, ex, loadOpts, sets, reps, targetRP
                                peakThinned, introThinned, slotDeload, repsRaised, fromReps }) {
   const lastTime = lastComparable(state, slot.key, { reps, exerciseId: exId });
   const lastLoad = lastLoadOf(lastTime);
+  const rpeMax = slot.rpeMax ?? null;
   const rpe = rpeRange ? `${rpeRange[0]}-${rpeRange[1]}` : targetRPE != null ? fmtRPE(targetRPE) : null;
   const aim = rpe ? `${!reps ? 'it lands' : reps === 1 ? 'the single lands' : `${reps} reps land`} at RPE ${rpe}` : 'it feels right';
   const last = lastLoad != null ? fmtLoadBare(lastLoad) : null;
   const suggest = variationSuggestion(state, { slot, exId, ex, loadOpts, reps, targetRPE });
+  // A deload or a high-rep week asks for less than last time, and a timed hold
+  // has no reps to progress, so neither gets a weight to aim for.
+  const target = suggest || slotDeload || repsRaised || slot.timed ? null
+    : accessoryTarget(state, { exId, loadOpts, sets, reps, targetRPE, rpeMax });
+  const failure = slotDeload || repsRaised || slot.timed ? null : failureNote(state, { exId, ex, targetRPE, rpeMax });
 
   const loadNote = suggest
     ? `${slotDeload ? 'Deload: ' : repsRaised ? `High-rep week, ${reps} reps instead of ${fromReps}: ` : ''}`
       + `${fmtLoadBare(suggest.load)} for ${reps} rep${reps === 1 ? '' : 's'} at RPE ${rpe}, worked out from your recent sets on this lift, `
       + `which put your max at about ${fmtLoadBare(Math.round(suggest.est.value * 2) / 2)} (${suggest.est.fromReps} rep${suggest.est.fromReps === 1 ? '' : 's'} on ${fmtDate(suggest.est.date)}). `
       + 'It is a starting point, not a prescription: if the first set lands off the RPE, move the weight, and nothing here counts as a stall.'
+    : target
+    ? target.why
     : !lastTime
     ? `First time on this one. Work up until ${aim}, then log it — next time the app shows you what you did here.`
     : slotDeload
@@ -3304,7 +3491,16 @@ function lastTimeSlot(state, { slot, i, exId, ex, loadOpts, sets, reps, targetRP
      * session as `prescribedLoad`, so going lighter is not a short session.
      */
     suggestedLoad: suggest?.load ?? null,
-    startLoad: suggest ? suggest.load : slotDeload || repsRaised ? null : lastLoad,
+    /**
+     * An accessory's weight to aim for (`accessoryTarget`), or null: last time's
+     * weight or one step up, by whether every set got its reps. Like the
+     * suggestion above it fills the load box and is stored with the session,
+     * and is never a prescription.
+     */
+    target,
+    /** A word when this exercise keeps going to failure the program does not ask for (`failureNote`). */
+    failureNote: failure,
+    startLoad: suggest ? suggest.load : target ? target.load : slotDeload || repsRaised ? null : lastLoad,
     loadRange: null,
     gridStep: loadStep(loadOpts),
     impliedRPE: null,
@@ -3312,7 +3508,7 @@ function lastTimeSlot(state, { slot, i, exId, ex, loadOpts, sets, reps, targetRP
     checkMax: null,
     recordedMax: null,
     recordedFresh: false,
-    loadSource: suggest ? 'exerciseEstimate' : lastTime ? 'lastTime' : 'discover',
+    loadSource: suggest ? 'exerciseEstimate' : target ? 'target' : lastTime ? 'lastTime' : 'discover',
     loadNote,
     rpeCheckLoad: null,
     // Nothing progresses on a schedule here, so there is no increment to explain.
@@ -3626,6 +3822,10 @@ export function startSession(state, position) {
       // with the session so the card shows the number its sets were filled
       // with, not one worked out again later. See `syncSuggestedLoads`.
       suggestedLoad: s.suggestedLoad ?? null,
+      // An accessory's weight to aim for (`accessoryTarget`), for the same
+      // reason, and the exercise it was worked out for: a swap makes it stale.
+      target: s.target ?? null,
+      targetFor: s.exerciseId ?? null,
       plannedLoad: s.plannedLoad ?? s.startLoad ?? null,
       pct: s.pct,
       note: '',
@@ -3667,12 +3867,28 @@ export function syncSuggestedLoads(state, ses) {
   let moved = 0;
   for (const e of ses.entries || []) {
     if (e.prescribedLoad != null || (e.sets || []).some((x) => x.done)) continue;
-    const sug = resolved.slots?.find((x) => x.slotKey === e.slotKey)?.suggestedLoad ?? null;
-    if (sug == null || e.suggestedLoad === sug) continue;
-    e.suggestedLoad = sug;
-    e.plannedLoad = sug;
-    for (const set of e.sets || []) set.load = sug;
-    moved++;
+    const slot = resolved.slots?.find((x) => x.slotKey === e.slotKey);
+    const sug = slot?.suggestedLoad ?? null;
+    if (sug != null) {
+      if (e.suggestedLoad === sug) continue;
+      e.suggestedLoad = sug;
+      e.plannedLoad = sug;
+      for (const set of e.sets || []) set.load = sug;
+      moved++;
+      continue;
+    }
+    // An accessory's target, worked out once for the exercise on the card: a
+    // session started before targets existed has none yet, and a swap leaves
+    // the old exercise's. Otherwise it stays as it was, so a weight typed into
+    // the box is never overwritten by one worked out again.
+    if (e.targetFor === e.exerciseId) continue;
+    e.targetFor = e.exerciseId;
+    e.target = slot?.target ?? null;
+    if (e.target) {
+      e.plannedLoad = e.target.load;
+      for (const set of e.sets || []) set.load = e.target.load;
+      moved++;
+    }
   }
   return moved;
 }
@@ -3960,6 +4176,17 @@ export function entryStalled(entry, opts) {
   return entryShortfall(entry, opts).kind !== 'none';
 }
 
+/** The summary's word on a session timed to its last set rather than to a late Finish. */
+function timedNote(session, tapped) {
+  const gap = (Date.parse(tapped) - Date.parse(session.endedAt)) / 60000;
+  const mins = sessionMinutes(session);
+  return {
+    kind: 'timed',
+    title: 'Timed to your last set',
+    text: `Finish came ${gapWords(gap)} after your last set, logged ${whenWords(session.endedAt, tapped)}, so the session ends there${mins != null ? `: ${mins} minutes` : ''}. Nothing else changes: every set counts as logged.`,
+  };
+}
+
 /**
  * Close out a session: fold what actually happened back into the program's
  * progression state and advance the cursor.
@@ -3976,7 +4203,11 @@ export function completeSession(state, sessionId) {
   reviewStalls(state);
 
   session.status = 'done';
-  session.endedAt = new Date().toISOString();
+  // A Finish tapped long after the last set was a Finish forgotten: the
+  // session is timed to that set, and the summary says so.
+  const tapped = new Date().toISOString();
+  session.endedAt = sessionEnd(session, tapped) || tapped;
+  if (session.endedAt !== tapped) notes.push(timedNote(session, tapped));
 
   // A test day sits outside the program: it is not part of a wave, so it has no
   // anchor to set and nothing it can stall. What it does have is the best data
@@ -4807,6 +5038,11 @@ export function convertUnits(state, to) {
   if (state.profile.bodyweight > 0) state.profile.bodyweight = asWeight(state.profile.bodyweight);
   for (const b of state.bodyweightLog || []) {
     if (b && Number(b.value) > 0) b.value = asWeight(b.value);
+  }
+  // The waist goes with it: centimetres beside kilos, inches beside pounds.
+  const inch = to === 'kg' ? 2.54 : 1 / 2.54;
+  for (const w of state.waistLog || []) {
+    if (w && Number(w.value) > 0) w.value = Math.round(Number(w.value) * inch * 10) / 10;
   }
   return state;
 }

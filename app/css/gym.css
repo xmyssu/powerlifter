@@ -321,6 +321,16 @@ details.fold { display: block; }
 .vbar__fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); }
 .vbar__fill--good { background: var(--good); }
 .vbar__zone { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--good) 26%, transparent); }
+.vbar__tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); opacity: .7; }
+
+/* hard sets per muscle: a bar per muscle that opens to where its sets came from */
+details.mrow > summary { list-style: none; cursor: pointer; display: flex; flex-direction: column; gap: 5px; }
+details.mrow > summary::-webkit-details-marker { display: none; }
+.mrow .vbar__track, .mrow .vbar__zone, .mrow .vbar__fill, .mrow .vbar__tick { display: block; }
+.mrow__body { padding: 8px 0 4px; color: var(--text-2); line-height: 1.55; }
+.legend-band { display: inline-block; width: 14px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0;
+  background: color-mix(in srgb, var(--good) 26%, transparent); }
+.legend-tick { display: inline-block; width: 2px; height: 10px; margin: 0 6px 0 4px; vertical-align: -1px; background: var(--text); opacity: .7; }
 
 /* ---- session summary ------------------------------------------------- */
 .summary-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
@@ -376,6 +386,11 @@ details.fold { display: block; }
 .weighdone > .ico { flex: 0 0 auto; margin-left: auto; }
 
 .chart__dot--soft { fill: var(--text-3); opacity: .75; }
+.chart__band { fill: color-mix(in srgb, var(--good) 20%, transparent); stroke: color-mix(in srgb, var(--good) 45%, transparent); stroke-width: 1; stroke-dasharray: 3 3; }
+.legend-band--goal { background: color-mix(in srgb, var(--good) 20%, transparent); outline: 1px dashed color-mix(in srgb, var(--good) 45%, transparent); }
+.stat__v--warn { color: var(--warn); }
+.waistspark { padding: 0 4px; }
+.waistspark svg { width: 100%; height: auto; display: block; }
 .legend-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); margin-right: 6px; vertical-align: 1px; }
 .legend-line { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--accent); margin-right: 6px; vertical-align: 2px; }
 
@@ -414,3 +429,25 @@ button.cal__d:active { transform: scale(.92); }
 .cal__key.is-deload { background: var(--surface-3); }
 .cal__key.is-test { background: var(--warn-wash); box-shadow: inset 0 0 0 1.5px var(--warn); }
 .cal__star { color: var(--warn); margin-right: 5px; }
+
+/* ---- progress photos (views/progress.js, Body tab) ---- */
+.photoday + .photoday { margin-top: 14px; }
+.photogrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.photothumb {
+  position: relative; aspect-ratio: 3 / 4; padding: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); color: inherit;
+}
+.photothumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photothumb--empty { border-style: dashed; }
+.photothumb--pick { cursor: pointer; }
+/* The input covers the whole tile, so a tap lands on it on every phone. */
+.photothumb--pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.photothumb__label { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: .813rem; color: var(--text-2); pointer-events: none; }
+.photothumb__label svg { width: 22px; height: 22px; }
+.photothumb__label--img { position: absolute; inset: 0; }
+.photothumb__label--img img { width: 100%; height: 100%; object-fit: cover; }
+.photofull { width: 100%; max-height: 62vh; object-fit: contain; border-radius: var(--r); background: #000; display: block; }
+.photocmp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.photocmp__side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.photocmp__img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: var(--r); background: #000; display: block; }

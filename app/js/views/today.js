@@ -20,6 +20,8 @@ import * as sync from '../sync.js';
 import { setProgressTab } from './progress.js';
 import { rewindSeason, rewindHeadline, REWIND_MIN_SESSIONS } from '../rewind.js';
 import { tonnageWords } from '../rewindcards.js';
+import { idleMinutes, lastSetAt, whenWords, gapWords, IDLE_PROMPT_MINUTES } from '../sessiontime.js';
+import { finishSession } from './session.js';
 
 let readinessDraft = null;
 
@@ -627,6 +629,21 @@ function insightCard(i) {
 function resumeCard(active, resolved) {
   const logged = active.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
   const total = active.entries.reduce((n, e) => n + e.sets.length, 0);
+  const idle = idleMinutes(active);
+  const last = lastSetAt(active);
+  // Left open: nothing logged for long enough that the session is over and
+  // Finish was forgotten. The card says when the last set was and finishes it
+  // from here, timed to that set rather than to now (sessiontime.js).
+  if (last && idle != null && idle >= IDLE_PROMPT_MINUTES) {
+    return `<div class="card card--accent">
+      <div class="eyebrow" style="color:var(--accent)">${esc(active.phase === 'test' ? 'Test day still open' : active.phase === 'practice' ? 'Practice singles still open' : 'Session still open')}</div>
+      <div class="small" style="margin-top:4px">Your last set was logged ${esc(whenWords(last))}, ${esc(gapWords(idle))} ago, with ${logged} of ${total} sets logged. Done? Finish it here and it is timed to that set, not to now.</div>
+      <div class="row" style="gap:8px;margin-top:12px">
+        <button class="btn btn--primary grow" data-finishopen>${icon('check')} Finish session</button>
+        <button class="btn btn--bare" data-discard style="color:var(--bad);flex:0 0 auto">Discard</button>
+      </div>
+    </div>`;
+  }
   // The way out is offered here as well as inside the session, because the most
   // likely reason to want it is having opened a session to look at it — and
   // having to go back into the thing you did not want in order to leave it is a
@@ -701,6 +718,11 @@ function slotRow(s, i, units, st) {
             // (`variationSuggestion`): a target, labelled as a suggestion.
             ? `<div class="mono" style="font-size:1.25rem;font-weight:700;letter-spacing:-.02em;white-space:nowrap">${fmtLoadBare(s.suggestedLoad)}</div>
                <div class="tiny dim">${esc(units)} · suggested</div>`
+          : s.target
+            // An accessory's weight to aim for (`accessoryTarget`): last time's,
+            // or a step up when every set got its reps.
+            ? `<div class="mono" style="font-size:1.25rem;font-weight:700;letter-spacing:-.02em;white-space:nowrap">${fmtLoadBare(s.target.load)}</div>
+               <div class="tiny dim">${esc(units)} · ${s.target.outcome === 'add' ? 'up a step' : 'same again'}</div>`
           : s.lastLoad != null
             // No prescription here, only a memory: shown quieter than a target.
             ? `<div class="mono dim" style="font-size:1.05rem;font-weight:600;white-space:nowrap">${fmtLoadBare(s.lastLoad)}</div>
@@ -1133,6 +1155,7 @@ function mount(root, ctx) {
     toast('Peaking block closed.');
     ctx.refresh();
   });
+  $$('[data-finishopen]', root).forEach((b) => b.onclick = () => finishSession(ctx));
   $$('[data-discard]', root).forEach((b) => b.onclick = async () => {
     const active = ctx.state.sessions.find((x) => x.id === ctx.state.activeSessionId && x.status === 'active');
     if (!active) return;

@@ -23,6 +23,7 @@ import { meetProgress, targetLine, attemptAdvice, ATTEMPT_NAMES as MEET_ATTEMPT_
 import { optionsForSlot, SLOT_INFO, byId } from '../exercises.js';
 import * as timer from '../timer.js';
 import * as sync from '../sync.js';
+import { idleMinutes, lastSetAt, sessionMinutes, whenWords, gapWords, IDLE_PROMPT_MINUTES } from '../sessiontime.js';
 
 let expanded = null;      // slotKey of the open exercise card
 let unsubTimer = null;
@@ -113,6 +114,8 @@ function view(ctx) {
     </div>
 
     <div class="stack">
+      ${raw(idleBanner(ses))}
+
       ${raw(brief.notes.filter((n) => n.kind !== 'cycle').slice(0, 1).map((n) =>
         fold(`ses:${n.kind}`, `banner ${n.kind === 'deload' ? 'banner--good' : ''}`, `<b>${esc(n.title)}</b>`, esc(n.text))).join(''))}
 
@@ -131,6 +134,32 @@ function view(ctx) {
     </div>
 
     <div id="timerslot"></div>`;
+}
+
+/**
+ * A session left open: the phone went in the bag after the last set.
+ *
+ * Finishing from here times the session to that set (sessiontime.js), so the
+ * late tap costs nothing, and the banner says when the set was so a long break
+ * can be told apart from a session that is over. With nothing logged there is
+ * nothing to time, and the honest way out is the bin.
+ */
+function idleBanner(ses) {
+  const idle = idleMinutes(ses);
+  if (idle == null || idle < IDLE_PROMPT_MINUTES) return '';
+  const last = lastSetAt(ses);
+  if (!last) {
+    return `<div class="banner banner--warn">
+      <b>Open for ${esc(gapWords(idle))} with nothing logged</b>
+      <div style="margin-top:4px">Not training today? Discard it and your cycle stays where it is.</div>
+      <div class="row" style="gap:8px;margin-top:10px"><button class="btn btn--ghost" data-discard>Discard session</button></div>
+    </div>`;
+  }
+  return `<div class="banner banner--warn">
+    <b>Nothing logged for ${esc(gapWords(idle))}</b>
+    <div style="margin-top:4px">Your last set was logged ${esc(whenWords(last))}. Done? Finish now and the session is timed to that set, not to now.</div>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn btn--primary" data-finish>Finish now</button></div>
+  </div>`;
 }
 
 /* ---- meet day --------------------------------------------------------- */
@@ -254,8 +283,14 @@ function exerciseCard(entry, resolved, i, st, ses, goals = []) {
       ${slot?.loadNote && nextIdx === 0
         ? entry.suggestedLoad != null
           ? fold(`why:${entry.slotKey}`, 'whyfold', `<span>Where ${esc(fmtLoadBare(entry.suggestedLoad))} comes from</span>`, esc(slot.loadNote))
-          : `<p class="cite" style="margin-bottom:10px">${esc(slot.loadNote)}</p>`
+          : entry.target && entry.targetFor === entry.exerciseId
+            ? fold(`why:${entry.slotKey}`, 'whyfold', `<span>Why ${esc(fmtLoadBare(entry.target.load))}</span>`, esc(entry.target.why))
+            : `<p class="cite" style="margin-bottom:10px">${esc(slot.loadNote)}</p>`
         : ''}
+      ${slot?.failureNote && nextIdx === 0 && slot.exerciseId === entry.exerciseId ? `<div class="insight insight--warn" style="margin-bottom:12px">
+        <div class="insight__icon">${icon('warn')}</div>
+        <div class="grow"><div class="insight__t">${esc(slot.failureNote.title)}</div><div class="insight__b">${esc(slot.failureNote.text)}</div></div>
+      </div>` : ''}
       ${coarseNote(slot, st)}
       ${rpeCheckNote(slot, entry, units)}
       ${loadStepper(entry, st, { attempts: attemptMode, index: Math.max(0, nextIdx), platform: !!resolved.isMeet })}
@@ -303,6 +338,23 @@ function rxStrip(entry, slot, st) {
         </div>
       </div>
       ${spb && !spb.ladder && !spb.tooLight ? plateStrip(spb, units) : ''}`;
+    }
+    // An accessory with a recent past gets a weight to aim for
+    // (`accessoryTarget`): last time's, or a step up when every set got its
+    // reps. The stored one, which is what the sets were filled with. It leads
+    // the card like a suggestion and is no more a prescription than one.
+    const tgt = entry.target && entry.targetFor === entry.exerciseId ? entry.target : null;
+    if (tgt) {
+      const tpb = plateBreakdown(tgt.load, grid);
+      const move = tgt.outcome === 'add' ? `up from ${fmtLoadBare(tgt.from)}` : 'same as last time';
+      return `<div class="rx">
+        <div class="rx__box rx__box--load rx__box--row">
+          <span class="rx__k">Aim for</span>
+          <span class="rx__v rx__v--hero">${esc(fmtLoadBare(tgt.load))} <small>${esc(units)}</small></span>
+          <span class="rx__sub">${esc([`${entry.targetSets}×${entry.targetReps ?? '—'}`, rpe, move].filter(Boolean).join(' · '))}</span>
+        </div>
+      </div>
+      ${tpb && slot.role === 'variation' && !tpb.ladder && !tpb.tooLight ? plateStrip(tpb, units) : ''}`;
     }
     // The exercise on the card, which a swap for this session may have changed.
     const prev = lastComparable(st, entry.slotKey, { reps: entry.targetReps, excludeSessionId: st.activeSessionId, exerciseId: entry.exerciseId });
@@ -1471,7 +1523,7 @@ function showSummary(ctx, sessionId, notes) {
     .map((s) => ({ ...s, name: byId(e.exerciseId)?.short || e.slotKey })));
   const tonnage = sets.reduce((n, s) => n + convertLoad(s.load, from, units) * s.reps, 0);
   const avgRPE = sets.filter((s) => s.rpe != null);
-  const dur = ses.startedAt && ses.endedAt ? (new Date(ses.endedAt) - new Date(ses.startedAt)) / 1000 : null;
+  const mins = sessionMinutes(ses);
 
   // Practice singles measure nothing, so they cannot set a record either.
   const prs = ses.phase === 'practice' ? [] : ses.entries.map((e) => {
@@ -1491,7 +1543,7 @@ function showSummary(ctx, sessionId, notes) {
         <div class="stat"><div class="stat__k">Sets</div><div class="stat__v">${sets.length}</div></div>
         <div class="stat"><div class="stat__k">Volume</div><div class="stat__v">${Math.round(tonnage).toLocaleString()}</div><div class="stat__s">${esc(units)} lifted</div></div>
         ${avgRPE.length ? `<div class="stat"><div class="stat__k">Avg RPE</div><div class="stat__v">${(avgRPE.reduce((n, s) => n + s.rpe, 0) / avgRPE.length).toFixed(1)}</div></div>` : ''}
-        ${dur ? `<div class="stat"><div class="stat__k">Time</div><div class="stat__v">${Math.round(dur / 60)}<small style="font-size:.75rem"> min</small></div></div>` : ''}
+        ${mins ? `<div class="stat"><div class="stat__k">Time</div><div class="stat__v">${mins}<small style="font-size:.75rem"> min</small></div></div>` : ''}
       </div>
 
       ${misses.length ? `<div class="insight insight--warn">
@@ -1508,8 +1560,8 @@ function showSummary(ctx, sessionId, notes) {
         <div class="insight__b">${prs.map((p) => `${esc(p.name)} +${fmtLoadBare(p.gain)} ${esc(units)}`).join(' · ')}</div></div>
       </div>` : ''}
 
-      ${notes.map((n) => `<div class="insight insight--${n.kind === 'tested' ? 'good' : n.kind === 'deloadHard' || n.kind === 'shortfall' || n.kind === 'practice' ? 'info' : 'warn'}">
-        <div class="insight__icon">${icon(n.kind === 'tested' ? 'trophy' : n.kind === 'deloadHard' ? 'rest' : n.kind === 'shortfall' || n.kind === 'practice' ? 'info' : 'warn')}</div>
+      ${notes.map((n) => `<div class="insight insight--${n.kind === 'tested' ? 'good' : n.kind === 'deloadHard' || n.kind === 'shortfall' || n.kind === 'practice' || n.kind === 'timed' ? 'info' : 'warn'}">
+        <div class="insight__icon">${icon(n.kind === 'tested' ? 'trophy' : n.kind === 'deloadHard' ? 'rest' : n.kind === 'timed' ? 'timer' : n.kind === 'shortfall' || n.kind === 'practice' ? 'info' : 'warn')}</div>
         <div><div class="insight__t">${esc(n.title || 'Worth knowing')}</div><div class="insight__b">${esc(n.text)}</div></div>
       </div>`).join('')}
 
@@ -1682,5 +1734,8 @@ function mount(root, ctx) {
 
   if (ctx.state.settings.keepAwake) timer.keepAwake(true);
 }
+
+/** The same Finish as the button at the foot of the session, for a session left open (Today's card). */
+export { finish as finishSession };
 
 export default { id: 'session', render: view, mount };

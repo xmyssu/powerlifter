@@ -6,7 +6,7 @@
    VERSION whenever the assets change.
    ========================================================================== */
 
-const VERSION = 'v44';
+const VERSION = 'v45';
 const CACHE = `powerlifter-${VERSION}`;
 
 const ASSETS = [
@@ -27,6 +27,9 @@ const ASSETS = [
   './js/timer.js',
   './js/sync.js',
   './js/body.js',
+  './js/muscles.js',
+  './js/sessiontime.js',
+  './js/photos.js',
   './js/projection.js',
   './js/ask.js',
   './js/ui.js',

@@ -605,6 +605,23 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       // be loadable, and is still never written down as a prescription.
       const logged = new Set(exerciseHistory(st, e.exerciseId).flatMap((h) => h.sets.map((x) => x.load)));
       const sug = suggested.get(e.slotKey);
+      // An accessory's weight to aim for (`accessoryTarget`) is the other
+      // exception: last time's weight again, or the next one up once every set
+      // got its reps. It starts from a weight actually lifted, it is never more
+      // than a step past it, and it is never written down as a prescription,
+      // because a prescription is what a stall is read against.
+      const tgt = e.target && e.targetFor === e.exerciseId ? e.target : null;
+      if (tgt) {
+        const opts = loadOptsFor(st, e.exerciseId);
+        const step = loadStep(opts) || 2.5;
+        ok(e.prescribedLoad == null, `a weight to aim for is never a prescription (${tag})`, `${e.prescribedLoad}`);
+        ok(logged.has(tgt.from), `a weight to aim for starts from a weight logged on it (${tag})`, `${tgt.from}`);
+        ok(tgt.outcome === 'hold' ? tgt.load === tgt.from : tgt.outcome === 'add' && tgt.load > tgt.from && tgt.load - tgt.from <= 3 * step + 1e-6,
+          `and is that weight again or the next one up, never a leap (${tag})`, `${tgt.from} → ${tgt.load} (${tgt.outcome}, step ${step})`);
+        if (Math.abs(roundToLoadable(tgt.from, opts) - tgt.from) < 1e-6) {
+          eq(roundToLoadable(tgt.load, opts), tgt.load, `a step up from a loadable weight is loadable (${tag})`);
+        }
+      }
       for (const set of e.sets) {
         if (set.load == null) continue;
         if (e.prescribedLoad != null) {
@@ -612,6 +629,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
         } else if (sug != null) {
           eq(set.load, sug, `a variation is pre-filled with its suggested weight (${tag})`);
           eq(roundToLoadable(set.load, gym), set.load, `and that weight is loadable (${tag})`);
+        } else if (tgt) {
+          eq(set.load, tgt.load, `an accessory is pre-filled with its weight to aim for (${tag})`);
         } else {
           ok(logged.has(set.load), `an unprescribed set is pre-filled with a weight logged on it before (${tag})`, `${set.load}`);
         }
