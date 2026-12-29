@@ -6,7 +6,7 @@
    VERSION whenever the assets change.
    ========================================================================== */
 
-const VERSION = 'v43';
+const VERSION = 'v44';
 const CACHE = `powerlifter-${VERSION}`;
 
 const ASSETS = [
@@ -15,6 +15,7 @@ const ASSETS = [
   './manifest.webmanifest',
   './css/app.css',
   './css/gym.css',
+  './css/rewind.css',
   './js/app.js',
   './js/store.js',
   './js/rpe.js',
@@ -30,6 +31,9 @@ const ASSETS = [
   './js/ask.js',
   './js/ui.js',
   './js/dash.js',
+  './js/rewind.js',
+  './js/rewindcards.js',
+  './js/rewindpage.js',
   './js/views/onboarding.js',
   './js/views/today.js',
   './js/views/session.js',
@@ -38,6 +42,7 @@ const ASSETS = [
   './js/views/askview.js',
   './js/views/reference.js',
   './js/views/settings.js',
+  './js/views/rewind.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
@@ -69,10 +74,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
-  // The public dashboard and its data are network-first: the entire point of
+  // The public dashboard, the public Rewind and their data are network-first: the entire point of
   // that page is to show the current numbers, and a cache-first hit would show
   // last week's. Falls back to cache so it still opens on a dead connection.
-  if (url.pathname.endsWith('/dash.html') || url.pathname.includes('/data/')) {
+  if (url.pathname.endsWith('/dash.html') || url.pathname.endsWith('/rewind.html') || url.pathname.includes('/data/')) {
     e.respondWith(
       fetch(req)
         .then((res) => {

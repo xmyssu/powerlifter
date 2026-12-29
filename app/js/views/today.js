@@ -18,6 +18,8 @@ import { todayISO } from '../store.js';
 import { weighIns, weighInOn, bodyTrend, parseBodyweight, logWeighIn, addDaysISO } from '../body.js';
 import * as sync from '../sync.js';
 import { setProgressTab } from './progress.js';
+import { rewindSeason, rewindHeadline, REWIND_MIN_SESSIONS } from '../rewind.js';
+import { tonnageWords } from '../rewindcards.js';
 
 let readinessDraft = null;
 
@@ -72,6 +74,8 @@ function view(ctx) {
       ${raw(active ? resumeCard(active, resolved) : '')}
 
       ${raw(restCard(st, resolved))}
+
+      ${raw(active ? '' : rewindCard(st))}
 
       ${raw(!st.settings.readinessCheck ? '' : verdict ? readinessCard(verdict) : readinessPrompt())}
 
@@ -159,6 +163,25 @@ function restCard(st, resolved) {
   return fold('rest', `insight insight--${cls}`,
     `<span class="insight__icon">${icon(r.level === 'bad' ? 'warn' : 'rest')}</span><span class="insight__t">${esc(r.title)}</span>`,
     `<div class="insight__b">${esc(r.text)}</div>${r.cite ? `<div class="insight__cite">${esc(r.cite)}</div>` : ''}`);
+}
+
+/**
+ * The year's Rewind, in December and January, until it is hidden for the year.
+ * Off while a session is running: the bar comes first.
+ */
+function rewindCard(st) {
+  const year = rewindSeason(todayISO());
+  if (!year || st.settings.rewindHidden === year) return '';
+  const h = rewindHeadline(st, year);
+  if (h.sessions < REWIND_MIN_SESSIONS) return '';
+  return `<div class="rw-teaser">
+    <a class="rw-teaser__go" href="#/rewind?y=${year}&amp;from=today">
+      <span class="rw-teaser__plates" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="rw-teaser__t">Your ${year} Rewind</span>
+      <span class="rw-teaser__b">${h.sessions} sessions, ${esc(tonnageWords(h.tonnage, h.unit))}. Tap to play it, and share it with friends.</span>
+    </a>
+    <button class="rw-teaser__x" type="button" data-rewind-hide="${year}" aria-label="Hide the ${year} Rewind from Today">${icon('x')}</button>
+  </div>`;
 }
 
 /** What kind of week this is, in the words the lifter is living in. */
@@ -1001,6 +1024,13 @@ function openPlan(ctx) {
 function mount(root, ctx) {
   const st = ctx.state;
   wireFolds(root);
+
+  const hideRewind = $('[data-rewind-hide]', root);
+  if (hideRewind) hideRewind.onclick = () => {
+    const year = Number(hideRewind.dataset.rewindHide);
+    ctx.store.update((s) => { s.settings.rewindHidden = year; });
+    toast(`Hidden. The ${year} Rewind stays under Progress.`);
+  };
 
   const weigh = $('[data-weighin]', root);
   if (weigh) weigh.onsubmit = (ev) => {

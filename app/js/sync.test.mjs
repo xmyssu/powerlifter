@@ -1036,6 +1036,38 @@ hr('19. Weigh-ins on the wire');
 }
 
 /* ======================================================================
+   19b. The Rewind, for friends
+   ====================================================================== */
+hr('19b. The public Rewind');
+{
+  seed([session('ses_old', '2026-08-10', 140), session('ses_new', '2026-08-15', 147.5)]);
+  sync.enqueueAll();
+  await sync.flush({ force: true });
+  const few = sent.body.public.rewind;
+  ok(few && typeof few === 'object' && !Array.isArray(few), 'the public file has a rewind block');
+  eq(Object.keys(few).length, 0, 'two sessions are not yet a year worth a story');
+
+  const many = Array.from({ length: 10 }, (_, i) => session(`ses_${i}`, `2026-09-${String(i * 2 + 1).padStart(2, '0')}`, 140 + i * 2.5));
+  seed([session('ses_last_year', '2025-10-01', 130), ...many]);
+  store.update((s) => { s.bodyweightLog = [{ date: '2026-09-01', value: 84 }, { date: '2026-09-19', value: 85.1 }]; });
+  sync.enqueueAll();
+  await sync.flush({ force: true });
+  const rw = sent.body.public.rewind;
+  eq(Object.keys(rw).join(','), '2026', 'ten sessions in 2026 make a Rewind, one in 2025 does not');
+  eq(rw[2026].year, 2026, 'keyed by its year');
+  eq(rw[2026].sessions, 10, 'counting that year’s sessions');
+  eq(rw[2026].name, 'Daniel', 'with a first name only');
+  eq(rw[2026].bodyweight.change, 1.1, 'and bodyweight, while it is public');
+  const wire = JSON.stringify(rw);
+  ok(!/Orlov|brace harder|Slept badly|"notes"|sessionRPE|readiness|"token"/.test(wire), 'and nothing private');
+
+  store.update((s) => { s.settings.publicBodyweight = false; });
+  await sync.flush({ force: true });
+  eq(sent.body.public.rewind[2026].bodyweight, null, 'with bodyweight switched off for the public page, the Rewind has none either');
+  store.update((s) => { s.settings.publicBodyweight = true; });
+}
+
+/* ======================================================================
    20. The weight channel, in the script
    ====================================================================== */
 hr('20. Weigh-ins posted to their own channel');

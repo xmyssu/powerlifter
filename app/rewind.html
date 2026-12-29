@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Same rules as dash.html: no inline script, no third-party code, nothing
+     sent anywhere but this site. The data is escaped where it is drawn. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rewind</title>
+<meta name="description" content="A year of powerlifting training, card by card: sessions, tonnage, test days, the lift of the year and what comes next.">
+<meta name="theme-color" content="#c8102e">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="css/rewind.css">
+<style>
+  :root { color-scheme: light dark; }
+  html, body { height: 100%; margin: 0; background: #c8102e; }
+  #app { height: 100%; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="rw rw--public"><div class="rw-empty"><div class="rw-txt"><p class="rw-lead">Loading the Rewind…</p></div></div></div>
+</div>
+<script type="module" src="js/rewindpage.js"></script>
+</body>
+</html>

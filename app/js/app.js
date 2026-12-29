@@ -16,8 +16,9 @@ import coachview from './views/coachview.js';
 import askview from './views/askview.js';
 import reference from './views/reference.js';
 import settings from './views/settings.js';
+import rewind from './views/rewind.js';
 
-const VIEWS = { onboarding, today, session, progress, ask: askview, coach: coachview, reference, settings };
+const VIEWS = { onboarding, today, session, progress, ask: askview, coach: coachview, reference, settings, rewind };
 
 const TABS = [
   { id: 'today',     label: 'Today',    ico: 'today' },
@@ -28,7 +29,7 @@ const TABS = [
   { id: 'settings',  label: 'Settings', ico: 'settings' },
 ];
 
-const APP_VERSION = '1.18.1';
+const APP_VERSION = '1.19.0';
 
 /* ---- routing ---------------------------------------------------------- */
 
@@ -95,7 +96,7 @@ function draw() {
 
 function drawTabs(activeName, st) {
   const bar = $('#tabbar');
-  const hidden = activeName === 'onboarding' || activeName === 'session';
+  const hidden = activeName === 'onboarding' || activeName === 'session' || activeName === 'rewind';
   bar.hidden = hidden;
   document.documentElement.style.setProperty('--tabbar-h', hidden ? '0px' : '60px');
   if (hidden) { bar.innerHTML = ''; return; }

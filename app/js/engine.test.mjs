@@ -5110,6 +5110,131 @@ hr('The cut template');
   for (const d of CUT_4DAY.days) for (const s of d.slots) ok(!!p.choices[s.key], `${s.key} has an exercise`);
 }
 
+hr('The Rewind: a year, added up');
+{
+  const { rewindFor, rewindYears, rewindSeason } = await import('./rewind.js');
+  const { rewindText, rewindHTML, cleanRewind } = await import('./rewindcards.js');
+  const tpl = templateOf(store.getState().program);
+  const slotOf = (lift) => tpl.days.flatMap((d) => d.slots).find((x) => x.lift === lift).key;
+  const SQ = slotOf('squat'), BP = slotOf('bench');
+  const set = (load, reps, rpe, extra = {}) => ({ load, reps, rpe, done: true, ts: null, ...extra });
+  const miss = (load) => ({ load, reps: 0, rpe: null, done: true, failed: true, ts: null });
+  const ses = (id, date, phase, entries, minutes = null, extra = {}) => ({
+    id, date, phase, status: 'done', units: 'kg', cycle: 1, week: 1, day: 1, entries,
+    ...(minutes ? { startedAt: `${date}T17:00:00.000Z`, endedAt: new Date(Date.parse(`${date}T17:00:00.000Z`) + minutes * 60e3).toISOString() } : {}),
+    ...extra,
+  });
+  const E = (slotKey, sets, targetRPE = 8) => ({ slotKey, targetRPE, sets });
+  store.update((s) => {
+    s.profile.name = 'Daniel Orlov';
+    s.profile.units = 'kg';
+    s.settings.publicBodyweight = true;
+    s.sessions = [
+      // The year before: one heavy single, so 2026's squat is no record.
+      ses('y25', '2025-11-01', 'test', [E('test_squat', [set(165, 1, 9)])]),
+      ses('a1', '2026-08-05', 'load', [E(SQ, [set(120, 5, 7), set(120, 5, 7), set(120, 5, 7)])], 70),
+      ses('a2', '2026-08-12', 'load', [E(SQ, [set(130, 5, 8), set(130, 5, 8), set(130, 5, 8)]),
+                                       E(BP, [set(80, 5, 8), set(80, 5, 8), set(80, 5, 8)])], 80),
+      ses('t1', '2026-09-01', 'test', [
+        E('test_squat', [set(140, 1, 7), set(150, 1, 9), miss(155)]),
+        E('test_bench', [set(90, 1, 8), set(95, 1, 9)]),
+        E('test_deadlift', [set(160, 1, 8), set(170, 1, 9)]),
+      ], 60),
+      ses('p1', '2026-09-03', 'practice', [E('practice_squat', [set(140, 1, 7)])]),
+      // A Finish tapped the next morning: counted as a session, not as ten hours.
+      ses('d1', '2026-10-10', 'deload', [E(SQ, [set(100, 5, 6), set(100, 5, 6), set(100, 5, 6)])], 600),
+      ses('t2', '2026-12-20', 'test', [E('test_squat', [set(160, 1, 9)])]),
+      ses('t3', '2026-12-23', 'test', [E('test_deadlift', [set(180, 1, 9), miss(190)])]),
+      ses('t4', '2026-12-25', 'test', [E('test_bench', [set(105, 1, 9)])]),
+      { ...ses('open', '2026-12-28', 'load', [E(SQ, [set(140, 5, 8)])]), status: 'active' },
+    ];
+    s.bodyweightLog = [
+      { date: '2025-12-01', value: 90 },
+      { date: '2026-08-05', value: 95 },
+      { date: '2026-12-20', value: 100 },
+      { date: '2026-12-25', value: 100.5 },
+      { date: '2026-12-28', value: 100.3 },
+    ];
+  });
+  const st = store.getState();
+  const d = rewindFor(st, { year: 2026, today: '2026-12-29' });
+
+  eq(JSON.stringify(rewindYears(st)), '[2026,2025]', 'the years with something logged, newest first');
+  eq(rewindFor(st, { year: 2024 }), null, 'and nothing for a year with nothing in it');
+  eq(rewindSeason('2026-12-29'), 2026, 'in December the Rewind is for the year ending');
+  eq(rewindSeason('2027-01-20'), 2026, 'in January, for the year just gone');
+  eq(rewindSeason('2026-06-01'), null, 'and the rest of the year it waits');
+
+  eq(d.name, 'Daniel', 'a first name only');
+  eq(d.from, '2026-08-05', 'the year starts at its first session');
+  eq(d.to, '2026-12-25', 'and ends at its last finished one');
+  eq(d.sessions, 8, 'every finished session that year, and no unfinished one');
+  eq(d.trainingDays, 8, 'on eight days');
+  eq(d.sets, 22, 'made sets only');
+  eq(d.missed, 2, 'with the misses counted apart');
+  eq(d.reps, 70, 'and a missed rep is not a rep');
+  eq(d.tonnage, 7840, 'tonnage is load × reps over every made set');
+  eq(d.typicalMinutes, 70, 'the typical session is the median, without the ten-hour one');
+  eq(d.avgRPE, 7.7, 'average RPE comes from training days, not tests, practice or deloads');
+  eq(d.topWeekday.day, 2, 'Wednesday was the day');
+  eq(d.topWeekday.n, 3, 'with three sessions');
+  eq(d.busiestWeek.start, '2026-08-31', 'of two equally busy weeks, the first');
+  eq(d.calendar['2026-08-05'], 't', 'a training day');
+  eq(d.calendar['2026-10-10'], 'd', 'a deload');
+  eq(d.calendar['2026-09-03'], 'k', 'practice singles count with tests');
+  eq(d.calendar['2026-12-28'], undefined, 'an unfinished session is not on the calendar');
+  eq(d.months.map((m) => m.month).join(','), '2026-08,2026-09,2026-10,2026-11,2026-12', 'every month from first to last');
+  eq(d.months[3].tonnage, 0, 'a month off shows as an empty one');
+  eq(d.biggest.date, '2026-08-12', 'the biggest session');
+
+  eq(d.tests.length, 2, 'two test weeks');
+  eq(d.tests[0].total, 415, 'September: the heaviest made single of each lift');
+  eq(d.tests[0].lifts.squat.top, 150, 'a missed 155 is not a squat of 155');
+  eq(d.tests[0].lifts.squat.missed, 1, 'it is a miss');
+  eq(d.tests[1].from, '2026-12-20', 'three test days in one week');
+  eq(d.tests[1].to, '2026-12-25', 'are one test');
+  eq(d.tests[1].total, 445, 'with one total');
+  eq(d.lifts.bench.bestSingle.top, 105, 'the best bench single of the year');
+  eq(d.lifts.bench.bestSingle.pr, true, 'is a record against every earlier test');
+  eq(d.lifts.squat.bestSingle.top, 160, 'the best squat single');
+  eq(d.lifts.squat.bestSingle.pr, false, 'is not one: 165 went up the year before');
+  ok(d.lifts.squat.points.every(([date]) => date.startsWith('2026')), 'the squat line is this year only');
+  ok(!d.lifts.squat.points.some(([date]) => date === '2026-10-10'), 'and leaves the deload out');
+  ok(d.star === null || d.lifts[d.star].pct >= Math.max(...['squat', 'bench', 'deadlift'].map((l) => d.lifts[l].pct || 0)),
+     'the lift of the year moved the most');
+
+  eq(d.bodyweight.first.value, 95, 'bodyweight starts at the year’s first weigh-in');
+  eq(d.bodyweight.latest.value, 100.4, 'and ends on the average of the last seven days');
+  eq(d.bodyweight.change, 5.4, 'the difference');
+  store.update((s) => { s.settings.publicBodyweight = false; });
+  eq(rewindFor(store.getState(), { year: 2026, publicView: true }).bodyweight, null,
+     'the public Rewind leaves bodyweight out when the public dashboard does');
+  ok(rewindFor(store.getState(), { year: 2026 }).bodyweight, 'the lifter still sees it');
+  store.update((s) => { s.settings.publicBodyweight = true; });
+
+  const text = rewindText(d);
+  ok(/8 sessions/.test(text) && /445 kg total \(160 \/ 105 \/ 180\)/.test(text), 'the text version has the sessions and total', text);
+  ok(/up 30 kg since September/.test(text), 'and the gain', text);
+  ok(/105 kg bench PR/.test(text) && !/squat PR/.test(text), 'and only the records that are records', text);
+
+  const page = rewindHTML(d, { mode: 'public' });
+  ok(/Daniel’s 2026 Rewind/.test(page), 'a friend sees whose year it is');
+  ok(/Your 2026 Rewind/.test(rewindHTML(d, { mode: 'app', share: true })), 'the lifter sees their own');
+  ok(/data-rw-share/.test(rewindHTML(d, { mode: 'app', share: true })) && !/data-rw-share/.test(page), 'and only the lifter gets the share button');
+
+  // The public page reads this from a file on the web: nothing in it may become markup.
+  const evil = JSON.parse(JSON.stringify(d));
+  evil.name = '<img src=x onerror=alert(1)>';
+  evil.unit = '<b>kg</b>';
+  evil.calendar['2026-08-06'] = '"><script>';
+  evil.next = [{ lift: 'squat', label: '<script>x</script>', load: 180, est: 170, away: 10 }, { lift: '<i>', label: 'x', load: 1, est: 0, away: 1 }];
+  evil.star = 'constructor';
+  const bad = rewindHTML(evil, { mode: 'public' });
+  ok(!/<img|<script|<b>kg|class=""><script/.test(bad), 'names, units, labels and marks from the file are escaped or dropped');
+  ok(/&lt;img src=x/.test(bad), 'the name is shown as the text it is');
+  eq(cleanRewind(evil).star, null, 'and a lift that is not a lift is no lift');
+}
+
 /* ======================================================================
    done
    ====================================================================== */

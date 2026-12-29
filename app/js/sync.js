@@ -24,6 +24,7 @@ import { POST_MEET } from './templates.js';
 import { strengthTrend } from './coach.js';
 import { nameOf } from './exercises.js';
 import { weighIns, bodyTrend, addDaysISO } from './body.js';
+import { rewindFor, rewindYears, REWIND_MIN_SESSIONS } from './rewind.js';
 
 /** Bumped when the payload shape changes in a way the script must know about. */
 export const PROTOCOL = 1;
@@ -896,7 +897,24 @@ export function publicSnapshot(st) {
     bodyweight: st.settings?.publicBodyweight !== false
       ?(st.bodyweightLog || []).slice().sort(byDate).map((b) => ({ date: b.date, kg: kg(b.value) }))
       : [],
+    rewind: publicRewinds(st),
   };
+}
+
+/**
+ * The Rewind for each of the last few years worth one, keyed by year, for
+ * rewind.html — the page a lifter shares with friends. Built by the same
+ * `rewindFor` the app's own Rewind screen draws, in its public form, which
+ * keeps bodyweight out when the dashboard is told to. It carries its own
+ * unit (the lifter's) and holds no notes, readiness or names beyond the first.
+ */
+function publicRewinds(st) {
+  const out = {};
+  for (const year of rewindYears(st, { min: REWIND_MIN_SESSIONS }).slice(0, 3)) {
+    const d = rewindFor(st, { year, publicView: true });
+    if (d) out[year] = d;
+  }
+  return out;
 }
 
 const LIFTS = [

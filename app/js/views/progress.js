@@ -17,6 +17,7 @@ import { todayISO } from '../store.js';
 import { TEST_DAY } from '../templates.js';
 import { byId } from '../exercises.js';
 import * as sync from '../sync.js';
+import { rewindYears, REWIND_MIN_SESSIONS } from '../rewind.js';
 
 const LIFTS = [
   { key: 'squat', label: 'Squat' },
@@ -60,7 +61,11 @@ function view(ctx) {
   }
 
   return html`
-    <h1 style="margin-bottom:14px">Progress</h1>
+    <div class="rw-head">
+      <h1 style="margin-bottom:14px">Progress</h1>
+      ${raw(rewindYears(st, { min: REWIND_MIN_SESSIONS }).slice(0, 3).map((y) =>
+        `<a class="rw-chip" href="#/rewind?y=${y}&amp;from=progress"><span class="rw-teaser__plates" aria-hidden="true"><i></i><i></i><i></i><i></i></span>${y} Rewind</a>`).join(''))}
+    </div>
     <div class="seg seg--lg" style="margin-bottom:18px">
       <button class="seg__btn" data-tab="strength" aria-pressed="${tab === 'strength'}">Strength</button>
       <button class="seg__btn" data-tab="body" aria-pressed="${tab === 'body'}">Body</button>

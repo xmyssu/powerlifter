@@ -178,7 +178,12 @@ function view(ctx) {
       <div class="stack-sm">
         <div class="eyebrow">Cloud sync</div>
         <div class="card" data-syncpanel>${raw(syncCard(st))}</div>
-        ${raw(st.sync.enabled ? `<div class="card">${toggle('publicBodyweight', 'Show my bodyweight on the public dashboard', 'The dashboard is a page anyone with the link can open. Off, your weigh-ins go to your sheet and your weight channel only.', st)}</div>` : '')}
+        ${raw(st.sync.enabled ? `<div class="card">${toggle('publicBodyweight', 'Show my bodyweight on the public dashboard', 'The dashboard is a page anyone with the link can open. Off, your weigh-ins go to your sheet and your weight channel only.', st)}</div>
+        <div class="card"><div class="field">
+          <label class="field__label" for="pubname">Name on public pages</label>
+          <input class="input" id="pubname" type="text" autocomplete="given-name" maxlength="40" placeholder="Leave empty to stay anonymous" value="${esc(st.profile.name || '')}" data-pubname data-focus-key="pubname">
+          <div class="field__hint">The dashboard and the Rewind you share with friends show the first word of it, as in “Daniel’s 2026 Rewind”. Empty, they show no name.</div>
+        </div></div>` : '')}
       </div>
 
       <div class="stack-sm">
@@ -937,6 +942,15 @@ function mount(root, ctx) {
     ctx.store.update((s) => { convertUnits(s, to); });
     toast('Units switched.');
   });
+
+  const pubname = $('[data-pubname]', root);
+  if (pubname) pubname.onchange = () => {
+    const name = pubname.value.trim().slice(0, 40);
+    if (name === (ctx.state.profile.name || '')) return;
+    ctx.store.update((s) => { s.profile.name = name; });
+    if (sync.isConfigured()) sync.flush({ force: true, reason: 'settings' });
+    toast(name ? `Public pages will say ${name.split(/\s+/)[0]}.` : 'Public pages will show no name.');
+  };
 
   const bar = $('[data-bar]', root);
   if (bar) bar.onchange = () => ctx.store.update((s) => { s.profile.barWeight = parseNum(bar.value) || s.profile.barWeight; });
