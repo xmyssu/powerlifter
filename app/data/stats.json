@@ -1,19 +1,19 @@
 {
  "v": 1,
- "generatedAt": "2026-12-30T13:45:00.462Z",
+ "generatedAt": "2026-12-30T17:58:18.024Z",
  "athlete": {
   "firstName": "Daniel"
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 91,
-  "sets": 763,
+  "sessions": 92,
+  "sets": 772,
   "missed": 6,
-  "reps": 4202,
-  "tonnage": 293326,
+  "reps": 4250,
+  "tonnage": 297796,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-29"
+  "lastDate": "2026-12-30"
  },
  "lifts": [
   {
@@ -291,6 +291,13 @@
      "deload": false,
      "soft": false,
      "submax": false
+    },
+    {
+     "date": "2026-12-30",
+     "value": 159,
+     "deload": false,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -688,6 +695,13 @@
      "deload": false,
      "soft": true,
      "submax": false
+    },
+    {
+     "date": "2026-12-30",
+     "value": 105,
+     "deload": false,
+     "soft": false,
+     "submax": true
     }
    ]
   },
@@ -1027,46 +1041,51 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-29",
-  "label": "C1 W1 · Day 2 · Volume",
+  "date": "2026-12-30",
+  "label": "C1 W1 · Day 3 · Technique",
   "cycle": 1,
   "week": 1,
-  "day": 2,
+  "day": 3,
   "phase": "load",
   "sets": 9,
-  "reps": 74,
-  "tonnage": 2832,
-  "avgRPE": 7.8,
-  "avgTargetRPE": 7,
-  "minutes": 42,
+  "reps": 48,
+  "tonnage": 4470,
+  "avgRPE": 6.8,
+  "avgTargetRPE": 6.3,
+  "minutes": 129,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Weighted Back Extension",
-    "detail": "55×8@6, 60×8@7, 60×8@7",
-    "topKg": 60
+    "exercise": "Low-Bar Back Squat",
+    "detail": "125×4@6, 125×4@7, 125×4@8",
+    "topKg": 125
    },
    {
-    "exercise": "Dumbbell Overhead Press",
-    "detail": "22×8@7, 22×8@7.5, 22×6@10",
-    "topKg": 22
+    "exercise": "Bench Press",
+    "detail": "82.5×4@6, 82.5×4@6, 82.5×4@7",
+    "topKg": 82.5
    },
    {
-    "exercise": "Triceps Extension",
-    "detail": "36×10@7, 36×8@9.5, 30×10@9.5",
-    "topKg": 36
+    "exercise": "Barbell Row",
+    "detail": "82.5×8@7, 82.5×8@7, 82.5×8@7",
+    "topKg": 82.5
    }
   ],
   "prs": [
    {
-    "exercise": "Weighted Back Extension",
-    "gain": 23.61,
-    "e1rm": 84.866
+    "exercise": "Low-Bar Back Squat",
+    "gain": 13.293,
+    "e1rm": 159.033
    },
    {
-    "exercise": "Triceps Extension",
-    "gain": 4.211,
-    "e1rm": 55.13
+    "exercise": "Bench Press",
+    "gain": 6.318,
+    "e1rm": 104.962
+   },
+   {
+    "exercise": "Barbell Row",
+    "gain": 3.536,
+    "e1rm": 116.69
    }
   ]
  },
@@ -2344,6 +2363,20 @@
    "avgRPE": 7.8,
    "avgTargetRPE": 7,
    "minutes": 42
+  },
+  {
+   "date": "2026-12-30",
+   "label": "C1 W1 · Day 3 · Technique",
+   "cycle": 1,
+   "week": 1,
+   "day": 3,
+   "phase": "load",
+   "sets": 9,
+   "reps": 48,
+   "tonnage": 4470,
+   "avgRPE": 6.8,
+   "avgTargetRPE": 6.3,
+   "minutes": 129
   }
  ],
  "bodyweight": [
@@ -2407,14 +2440,14 @@
    "unit": "kg",
    "name": "Daniel",
    "from": "2026-08-05",
-   "to": "2026-12-29",
-   "spanDays": 147,
-   "sessions": 91,
-   "trainingDays": 88,
-   "sets": 763,
+   "to": "2026-12-30",
+   "spanDays": 148,
+   "sessions": 92,
+   "trainingDays": 89,
+   "sets": 772,
    "missed": 6,
-   "reps": 4202,
-   "tonnage": 293326,
+   "reps": 4250,
+   "tonnage": 297796,
    "typicalMinutes": 76,
    "avgRPE": 7.1,
    "topWeekday": {
@@ -2513,7 +2546,8 @@
     "2026-12-23": "k",
     "2026-12-25": "k",
     "2026-12-28": "t",
-    "2026-12-29": "t"
+    "2026-12-29": "t",
+    "2026-12-30": "t"
    },
    "months": [
     {
@@ -2534,7 +2568,7 @@
     },
     {
      "month": "2026-12",
-     "tonnage": 32090
+     "tonnage": 36560
     }
    ],
    "biggest": {
