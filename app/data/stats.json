@@ -1,30 +1,30 @@
 {
  "v": 1,
- "generatedAt": "2027-01-01T08:49:28.648Z",
+ "generatedAt": "2027-01-01T16:59:25.019Z",
  "athlete": {
   "firstName": "Daniel"
  },
  "unit": "kg",
  "displayUnit": "kg",
  "totals": {
-  "sessions": 93,
-  "sets": 781,
+  "sessions": 94,
+  "sets": 790,
   "missed": 6,
-  "reps": 4316,
-  "tonnage": 303946,
+  "reps": 4382,
+  "tonnage": 309046,
   "firstDate": "2026-08-05",
-  "lastDate": "2026-12-31"
+  "lastDate": "2027-01-01"
  },
  "lifts": [
   {
    "lift": "squat",
    "label": "Squat",
-   "e1rm": 160,
-   "e1rmDate": "2026-12-20",
+   "e1rm": 160.8,
+   "e1rmDate": "2027-01-01",
    "tested": 160,
    "testedDate": "2026-12-23",
    "maxSource": "entered",
-   "change28": -2.2,
+   "change28": -1.4,
    "trend": [
     {
      "date": "2026-08-07",
@@ -298,6 +298,13 @@
      "deload": false,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2027-01-01",
+     "value": 160.8,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -702,6 +709,13 @@
      "deload": false,
      "soft": false,
      "submax": true
+    },
+    {
+     "date": "2027-01-01",
+     "value": 107.9,
+     "deload": false,
+     "soft": false,
+     "submax": false
     }
    ]
   },
@@ -1048,51 +1062,51 @@
   }
  ],
  "lastSession": {
-  "date": "2026-12-31",
-  "label": "C1 W1 · Day 4 · Technique",
+  "date": "2027-01-01",
+  "label": "C1 W1 · Day 5 · Strength",
   "cycle": 1,
   "week": 1,
-  "day": 4,
+  "day": 5,
   "phase": "load",
   "sets": 9,
   "reps": 66,
-  "tonnage": 6150,
-  "avgRPE": 6.7,
-  "avgTargetRPE": 6.7,
-  "minutes": 44,
+  "tonnage": 5100,
+  "avgRPE": 8.3,
+  "avgTargetRPE": 7.7,
+  "minutes": 75,
   "unit": "kg",
   "lifts": [
    {
-    "exercise": "Deadlift",
-    "detail": "142.5×4@6, 142.5×4@6, 142.5×4@6",
-    "topKg": 142.5
+    "exercise": "Low-Bar Back Squat",
+    "detail": "132.5×5@8.5, 132.5×5@8.5, 132.5×5@9.5",
+    "topKg": 132.5
    },
    {
-    "exercise": "Close-Grip Bench Press",
-    "detail": "72.5×8@7, 72.5×8@7, 72.5×8@7.5",
-    "topKg": 72.5
+    "exercise": "Bench Press",
+    "detail": "87.5×5@8, 87.5×5@8.5, 87.5×5@9",
+    "topKg": 87.5
    },
    {
-    "exercise": "Weighted Ab Exercise",
-    "detail": "90×10@6, 90×10@7, 90×10@8",
-    "topKg": 90
+    "exercise": "Face Pull",
+    "detail": "50×12@7, 50×12@7.5, 50×12@8",
+    "topKg": 50
    }
   ],
   "prs": [
    {
-    "exercise": "Deadlift",
-    "gain": 2.506,
-    "e1rm": 181.298
+    "exercise": "Low-Bar Back Squat",
+    "gain": 4.355,
+    "e1rm": 160.801
    },
    {
-    "exercise": "Close-Grip Bench Press",
-    "gain": 6.958,
-    "e1rm": 102.546
+    "exercise": "Bench Press",
+    "gain": 6.165,
+    "e1rm": 107.891
    },
    {
-    "exercise": "Weighted Ab Exercise",
-    "gain": 5.945,
-    "e1rm": 143.77
+    "exercise": "Face Pull",
+    "gain": 8.347,
+    "e1rm": 83.472
    }
   ]
  },
@@ -2398,6 +2412,20 @@
    "avgRPE": 6.7,
    "avgTargetRPE": 6.7,
    "minutes": 44
+  },
+  {
+   "date": "2027-01-01",
+   "label": "C1 W1 · Day 5 · Strength",
+   "cycle": 1,
+   "week": 1,
+   "day": 5,
+   "phase": "load",
+   "sets": 9,
+   "reps": 66,
+   "tonnage": 5100,
+   "avgRPE": 8.3,
+   "avgTargetRPE": 7.7,
+   "minutes": 75
   }
  ],
  "bodyweight": [
@@ -2995,8 +3023,8 @@
      "lift": "squat",
      "label": "4 plates · 180 kg",
      "load": 180,
-     "est": 160,
-     "away": 20
+     "est": 160.8,
+     "away": 19.2
     },
     {
      "lift": "bench",
